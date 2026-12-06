@@ -725,6 +725,7 @@
 
     let loginInputMode = "select"; // 'select' | 'new'
     let activeUserId = null;
+    let adminViewTarget = "office"; // admin hansı tabda olduğunu yadda saxlayır
     let selectedSite = null;
     let pendingConfirmation = null;
     let detailModalEmpId = null;
@@ -941,17 +942,22 @@
       if (!db) return;
       try {
         const empRows = await fetchAllRows("employees");
-        if (empRows.length > 0) {
-          employees = empRows.map(rowToEmp);
-          sortEmployees();
-        }
         const shiftRows = await fetchAllRows("shifts");
+        const newEmployees = empRows.length > 0 ? empRows.map(rowToEmp) : employees;
         const map = {};
         shiftRows.forEach((r) => { map[r.id] = rowToShift(r); });
-        shifts = map;
-        persistLocalState();
-        onEmployeesChanged();
-        onShiftsChanged();
+
+        const sig = (e, sh) => JSON.stringify([e, Object.keys(sh).sort().map((k) => sh[k])]);
+        const changed = sig(newEmployees, map) !== sig(employees, shifts);
+
+        if (changed) {
+          employees = newEmployees;
+          sortEmployees();
+          shifts = map;
+          persistLocalState();
+          onEmployeesChanged();
+          onShiftsChanged();
+        }
         updateConnectionBadge(true);
       } catch (err) {
         console.error("Yeniləmə xətası:", err);
@@ -977,8 +983,6 @@
       populateWorkerLoginSelect();
       if (activeUserId && !employees.some((e) => e.id === activeUserId)) {
         logoutSession();
-      } else {
-        applyRoleBasedUI();
       }
       if (detailModalEmpId) renderEmployeeDetailModal(detailModalEmpId);
     }
@@ -986,7 +990,7 @@
     function onShiftsChanged() {
       refreshActiveWorkerUI();
       const activeUser = employees.find((e) => e.id === activeUserId);
-      if (isAdminEmployee(activeUser)) {
+      if (isAdminEmployee(activeUser) && adminViewTarget === "office") {
         renderOfficeRoster();
         if (detailModalEmpId) renderEmployeeDetailModal(detailModalEmpId);
       }
@@ -1095,7 +1099,7 @@
         document.getElementById("headerSubtitle").textContent = "Ofis tabel cədvəli və işçi idarəetmə paneli";
         adminNavControls.classList.remove("hidden");
         adminNavControls.classList.add("flex");
-        switchAdminView("office");
+        switchAdminView(adminViewTarget);
       } else {
         // REGULAR WORKER: Strictly personal view only, NO office table, NO admin switcher
         document.getElementById("headerUserRole").textContent = user.defaultSite || "Sahə İşçisi";
@@ -1114,6 +1118,7 @@
     window.switchAdminView = function (target) {
       const user = employees.find((e) => e.id === activeUserId);
       if (!isAdminEmployee(user)) return; // Hard block for non-admin
+      adminViewTarget = target;
 
       const workerView = document.getElementById("workerPersonalView");
       const adminView = document.getElementById("officeAdminView");
@@ -1318,6 +1323,7 @@
 
     window.logoutSession = function () {
       activeUserId = null;
+      adminViewTarget = "office";
       selectedSite = null;
       persistLocalState();
       applyRoleBasedUI();
