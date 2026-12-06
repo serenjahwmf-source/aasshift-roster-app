@@ -470,7 +470,7 @@
               <button type="button" onclick="resetEmployeePin()" class="text-xs font-bold text-amber-700 hover:underline">
                 PIN Şifrəni Sıfırla
               </button>
-              <button type="button" id="deleteEmpModalBtn" onclick="promptDeleteEmployee(detailModalEmpId)" class="text-xs font-bold text-rose-600 hover:underline">
+              <button type="button" id="deleteEmpModalBtn" onclick="promptDeleteOpenEmployee()" class="text-xs font-bold text-rose-600 hover:underline">
                 İşçini Sil
               </button>
             </div>
@@ -841,6 +841,30 @@
       const { error } = await db.from("employees").delete().eq("id", id);
       if (error) cloudError(error);
     }
+    let cloudBusy = 0; // yazma gedərkən avtomatik yeniləməni dayandırır
+    async function cloudDeleteEmployeeFull(id) {
+      if (!db) return true;
+      cloudBusy++;
+      try {
+        const r1 = await db.from("shifts").delete().eq("emp_id", id);
+        if (r1.error) throw r1.error;
+        const r2 = await db.from("employees").delete().eq("id", id);
+        if (r2.error) throw r2.error;
+        // həqiqətən silindiyini yoxla
+        const chk = await db.from("employees").select("id").eq("id", id);
+        if (chk.error) throw chk.error;
+        if (chk.data && chk.data.length > 0) {
+          throw new Error("Baza işçini silmədi (silmə icazəsi yoxdur)");
+        }
+        return true;
+      } catch (err) {
+        cloudError(err);
+        showToast("Silinmə alınmadı: " + (err.message || err), "error");
+        return false;
+      } finally {
+        cloudBusy--;
+      }
+    }
     async function cloudUpsertShift(rec) {
       if (!db) return;
       const { error } = await db.from("shifts").upsert(shiftToRow(rec));
@@ -939,7 +963,7 @@
     }
 
     async function refreshFromCloud() {
-      if (!db) return;
+      if (!db || cloudBusy > 0) return;
       try {
         const empRows = await fetchAllRows("employees");
         const shiftRows = await fetchAllRows("shifts");
@@ -1922,16 +1946,31 @@
       openModal("deleteEmployeeModal");
     };
 
+    window.promptDeleteOpenEmployee = function () {
+      if (!detailModalEmpId) {
+        showToast("İşçi seçilməyib.", "error");
+        return;
+      }
+      window.promptDeleteEmployee(detailModalEmpId);
+    };
+
     window.confirmDeleteEmployee = async function () {
       if (!pendingDeleteEmpId) return;
       const targetId = pendingDeleteEmpId;
       const emp = employees.find((e) => e.id === targetId);
       const empName = emp ? emp.name : "İşçi";
 
+      // Əvvəlcə bazadan sil; alınmasa siyahıdan çıxarma
+      const ok = await cloudDeleteEmployeeFull(targetId);
+      if (!ok) {
+        closeModal("deleteEmployeeModal");
+        return;
+      }
+
       employees = employees.filter((e) => e.id !== targetId);
-      // Clean shifts belonging to deleted employee
-      const shiftKeysToDelete = Object.keys(shifts).filter((k) => shifts[k].empId === targetId);
-      shiftKeysToDelete.forEach((k) => delete shifts[k]);
+      Object.keys(shifts).forEach((k) => {
+        if (shifts[k].empId === targetId) delete shifts[k];
+      });
 
       persistLocalState();
       populateWorkerLoginSelect();
@@ -1939,13 +1978,6 @@
       closeModal("deleteEmployeeModal");
       closeModal("employeeDetailModal");
       showToast(`${empName} siyahıdan silindi.`);
-
-      if (db) {
-        cloudDeleteEmployee(targetId);
-        shiftKeysToDelete.forEach((k) => {
-          cloudDeleteShift(k);
-        });
-      }
     };
 
     // -----------------------------------------------------------------------
