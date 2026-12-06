@@ -11,6 +11,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="AAS-ATE" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -202,6 +203,9 @@
       </button>
     </div>
 
+    <!-- Şəxsi təxmini maaş (yalnız işçinin öz telefonunda; admin görmür) -->
+    <div id="payCard" class="hidden bg-white rounded-2xl p-4 border border-slate-200 shadow-sm"></div>
+
     <!-- Sub-navigation: Mark Shift vs My History -->
     <div class="grid grid-cols-2 gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm">
       <button id="subTabMarkBtn" onclick="switchMobileSubTab('mark')" class="py-2.5 rounded-xl text-sm font-bold bg-slate-900 text-white transition-all">
@@ -295,6 +299,11 @@
             <div id="wHistVac" class="text-xl font-extrabold">0</div>
             <div class="text-[11px] font-medium">VAC</div>
           </div>
+        </div>
+
+        <div id="wHistPayBox" class="hidden mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-emerald-900">Təxmini maaş (seçilən ay)</span>
+          <span id="wHistPay" class="text-base font-extrabold text-emerald-900">-</span>
         </div>
 
         <div class="mb-4">
@@ -660,6 +669,13 @@
       "Baş Ofis"
     ];
 
+    // ----- Təxmini maaş qaydaları (dəyişmək lazım olsa yalnız bura) -----
+    const STD_SHIFT_HOURS = 11;               // standart növbə: 11 saat
+    const SHORT_SHIFT_SITES = { "AAS-ATE": 8 }; // bu sahədə növbə 8 saatdır
+    const NIGHT_BONUS = 0.4;                  // gecə növbəsi: gündüz maaşı + 40%
+    const CURRENCY = "₼";
+    const PAY_KEY_PREFIX = "aas_ate_dayrate_"; // yalnız işçinin öz telefonunda saxlanılır
+
     const AZ_MONTHS = [
       "Yanvar", "Fevral", "Mart", "Aprel", "May", "İyun",
       "İyul", "Avqust", "Sentyabr", "Oktyabr", "Noyabr", "Dekabr"
@@ -724,10 +740,94 @@
 
     const SUPABASE_URL = "https://enxqaamutxndagyipifs.supabase.co";
     const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVueHFhYW11dHhuZGFneWlwaWZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NjA4MzcsImV4cCI6MjExMjEzNjgzN30.JDn8RsCyRrVWa3tQDCrIjokV2TQzKwdB3z5K7gSg-Jw";
-    console.log("AAS-ATE: Supabase versiyası v3 yükləndi");
+    console.log("AAS-ATE: PWA versiyası v5 yükləndi");
+    // ----- PWA: service worker, yeniləmə və quraşdırma bannerləri -----
+    const INSTALL_DISMISS_KEY = "aas_ate_install_dismissed";
+    let deferredInstallPrompt = null;
+    function isStandaloneMode() {
+      return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    }
+    function removeBanner(id) {
+      const el = document.getElementById(id);
+      if (el) el.remove();
+    }
+    function showBanner(id, html) {
+      removeBanner(id);
+      const wrap = document.createElement("div");
+      wrap.id = id;
+      wrap.style.cssText =
+        "position:fixed;left:12px;right:12px;bottom:12px;z-index:90;background:#0f172a;color:#fff;border-radius:16px;padding:12px 14px;display:flex;align-items:center;gap:10px;box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:13px;line-height:1.35;max-width:520px;margin:0 auto;";
+      wrap.innerHTML = html;
+      document.body.appendChild(wrap);
+      return wrap;
+    }
+    function bannerBtn(label, primary) {
+      return `<button type="button" style="flex-shrink:0;border:0;border-radius:10px;padding:8px 12px;font-weight:700;font-size:12px;cursor:pointer;${primary ? "background:#10b981;color:#022c22;" : "background:transparent;color:#cbd5e1;"}">${label}</button>`;
+    }
+    function showInstallBanner(kind) {
+      if (isStandaloneMode() || localStorage.getItem(INSTALL_DISMISS_KEY)) return;
+      const text = kind === "ios"
+        ? "Ana ekrana əlavə et: <b>Paylaş</b> düyməsi → <b>Ana Ekrana Əlavə Et</b>"
+        : "AAS-ATE proqramını telefonuna quraşdır";
+      const wrap = showBanner(
+        "installBanner",
+        `<span style="flex:1">${text}</span>` + (kind === "ios" ? "" : bannerBtn("Quraşdır", true)) + bannerBtn("✕", false)
+      );
+      const btns = wrap.querySelectorAll("button");
+      if (kind !== "ios") {
+        btns[0].addEventListener("click", async () => {
+          if (!deferredInstallPrompt) return;
+          deferredInstallPrompt.prompt();
+          try { await deferredInstallPrompt.userChoice; } catch (e) {}
+          deferredInstallPrompt = null;
+          removeBanner("installBanner");
+        });
+      }
+      btns[btns.length - 1].addEventListener("click", () => {
+        try { localStorage.setItem(INSTALL_DISMISS_KEY, "1"); } catch (e) {}
+        removeBanner("installBanner");
+      });
+    }
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      showInstallBanner("android");
+    });
+    window.addEventListener("appinstalled", () => removeBanner("installBanner"));
+    if (/iphone|ipad|ipod/i.test(navigator.userAgent)) {
+      window.addEventListener("load", () => setTimeout(() => showInstallBanner("ios"), 2500));
+    }
+
     if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js").catch(() => {});
+      const hadController = !!navigator.serviceWorker.controller;
+      let reloading = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (!hadController || reloading) return;
+        reloading = true;
+        location.reload();
+      });
+      window.addEventListener("load", async () => {
+        try {
+          const reg = await navigator.serviceWorker.register("sw.js");
+          const offerUpdate = (worker) => {
+            const wrap = showBanner(
+              "updateBanner",
+              `<span style="flex:1">Yeni versiya hazırdır</span>` + bannerBtn("Yenilə", true)
+            );
+            wrap.querySelector("button").addEventListener("click", () => worker.postMessage({ type: "SKIP_WAITING" }));
+          };
+          if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
+          reg.addEventListener("updatefound", () => {
+            const nw = reg.installing;
+            if (!nw) return;
+            nw.addEventListener("statechange", () => {
+              if (nw.state === "installed" && navigator.serviceWorker.controller) offerUpdate(nw);
+            });
+          });
+          setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+        } catch (e) {
+          console.warn("Service worker qeydiyyatı alınmadı:", e);
+        }
       });
     }
 
@@ -839,34 +939,134 @@
       return out;
     }
 
+    // ----- Oflayn növbə (outbox): internet yoxdursa yazılar saxlanılır, qoşulanda göndərilir -----
+    const OUTBOX_KEY = "aas_ate_outbox_v1";
+    let outbox = [];
+    try {
+      const raw = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+      if (Array.isArray(raw)) outbox = raw;
+    } catch (e) {}
+    function saveOutbox() {
+      try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(outbox)); } catch (e) {}
+    }
+    let cloudBusy = 0; // yazma/göndərmə gedərkən avtomatik yeniləməni dayandırır
+    let initialLoaded = false;
+    let realtimeStarted = false;
+    let syncStarted = false;
+    let lastConn = false;
+    let flushing = false;
+
+    function isNetworkError(err) {
+      const msg = String((err && err.message) || err || "").toLowerCase();
+      return (
+        !navigator.onLine ||
+        msg.includes("failed to fetch") ||
+        msg.includes("networkerror") ||
+        msg.includes("network request failed") ||
+        msg.includes("load failed") ||
+        msg.includes("fetch failed")
+      );
+    }
+
     function cloudError(err) {
       console.error("Supabase xətası:", err);
     }
-    async function cloudUpsertEmployee(emp) {
-      if (!db) return;
-      const { error } = await db.from("employees").upsert(empToRow(emp));
-      if (error) cloudError(error);
+
+    function enqueue(item) {
+      if (item.op === "upsertShift" || item.op === "deleteShift") {
+        const id = item.op === "upsertShift" ? item.rec.id : item.id;
+        outbox = outbox.filter(
+          (o) => !((o.op === "upsertShift" && o.rec.id === id) || (o.op === "deleteShift" && o.id === id))
+        );
+      }
+      outbox.push(item);
+      saveOutbox();
+      updateConnectionBadge();
     }
-    async function cloudUpdateEmployee(id, patch) {
-      if (!db) return;
-      const { error } = await db.from("employees").update(empPatchToRow(patch)).eq("id", id);
-      if (error) cloudError(error);
+
+    async function runOp(o) {
+      switch (o.op) {
+        case "upsertEmployee":
+          return db.from("employees").upsert(empToRow(o.emp));
+        case "updateEmployee":
+          return db.from("employees").update(empPatchToRow(o.patch)).eq("id", o.id);
+        case "upsertShift":
+          return db.from("shifts").upsert(shiftToRow(o.rec));
+        case "deleteShift":
+          return db.from("shifts").delete().eq("id", o.id);
+        default:
+          return { error: null };
+      }
     }
-    async function cloudDeleteEmployee(id) {
-      if (!db) return;
-      const { error } = await db.from("employees").delete().eq("id", id);
-      if (error) cloudError(error);
+
+    async function flushOutbox() {
+      if (flushing || !db || !navigator.onLine || outbox.length === 0) return outbox.length === 0;
+      flushing = true;
+      cloudBusy++;
+      try {
+        while (outbox.length > 0) {
+          const item = outbox[0];
+          let res;
+          try { res = await runOp(item); } catch (err) { res = { error: err }; }
+          if (res && res.error) {
+            if (isNetworkError(res.error)) break; // internet gedib, sonra yenidən
+            console.error("Növbədəki əməliyyat rədd edildi:", res.error, item);
+          }
+          outbox.shift();
+          saveOutbox();
+        }
+      } finally {
+        flushing = false;
+        cloudBusy--;
+        updateConnectionBadge();
+      }
+      return outbox.length === 0;
     }
-    let cloudBusy = 0; // yazma gedərkən avtomatik yeniləməni dayandırır
+
+    async function sendOrQueue(item) {
+      // Sıra pozulmasın: növbədə gözləyən varsa, yenisini də növbəyə qoy
+      if (!db || !navigator.onLine || outbox.length > 0) {
+        enqueue(item);
+        if (db && navigator.onLine) flushOutbox();
+        return false;
+      }
+      cloudBusy++;
+      try {
+        const res = await runOp(item);
+        if (res && res.error) {
+          if (isNetworkError(res.error)) { enqueue(item); return false; }
+          cloudError(res.error);
+          showToast("Bazaya yazılmadı: " + (res.error.message || "xəta"), "error");
+          return false;
+        }
+        return true;
+      } catch (err) {
+        if (isNetworkError(err)) enqueue(item);
+        else cloudError(err);
+        return false;
+      } finally {
+        cloudBusy--;
+      }
+    }
+
+    async function cloudUpsertEmployee(emp) { await sendOrQueue({ op: "upsertEmployee", emp }); }
+    async function cloudUpdateEmployee(id, patch) { await sendOrQueue({ op: "updateEmployee", id, patch }); }
+    async function cloudUpsertShift(rec) { await sendOrQueue({ op: "upsertShift", rec }); }
+    async function cloudDeleteShift(id) { await sendOrQueue({ op: "deleteShift", id }); }
+
     async function cloudDeleteEmployeeFull(id) {
       if (!db) return true;
+      if (!navigator.onLine) {
+        showToast("İşçini silmək üçün internet lazımdır.", "error");
+        return false;
+      }
+      await flushOutbox();
       cloudBusy++;
       try {
         const r1 = await db.from("shifts").delete().eq("emp_id", id);
         if (r1.error) throw r1.error;
         const r2 = await db.from("employees").delete().eq("id", id);
         if (r2.error) throw r2.error;
-        // həqiqətən silindiyini yoxla
         const chk = await db.from("employees").select("id").eq("id", id);
         if (chk.error) throw chk.error;
         if (chk.data && chk.data.length > 0) {
@@ -880,16 +1080,6 @@
       } finally {
         cloudBusy--;
       }
-    }
-    async function cloudUpsertShift(rec) {
-      if (!db) return;
-      const { error } = await db.from("shifts").upsert(shiftToRow(rec));
-      if (error) cloudError(error);
-    }
-    async function cloudDeleteShift(id) {
-      if (!db) return;
-      const { error } = await db.from("shifts").delete().eq("id", id);
-      if (error) cloudError(error);
     }
 
     // Supabase bir sorğuda max 1000 sətir qaytarır — səhifələyirik
@@ -907,96 +1097,127 @@
       return all;
     }
 
-    async function initSupabase() {
-      try {
-        db = createClient(SUPABASE_URL, SUPABASE_KEY);
+    function startRealtime() {
+      if (realtimeStarted || !db) return;
+      realtimeStarted = true;
+      db.channel("aas-ate-live")
+        .on("postgres_changes", { event: "*", schema: "public", table: "employees" }, (payload) => {
+          if (payload.eventType === "DELETE") {
+            const delId = payload.old && payload.old.id;
+            employees = employees.filter((e) => e.id !== delId);
+          } else {
+            const emp = rowToEmp(payload.new);
+            const idx = employees.findIndex((e) => e.id === emp.id);
+            if (idx >= 0) employees[idx] = emp; else employees.push(emp);
+          }
+          sortEmployees();
+          persistLocalState();
+          onEmployeesChanged();
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "shifts" }, (payload) => {
+          if (payload.eventType === "DELETE") {
+            if (payload.old && payload.old.id) delete shifts[payload.old.id];
+          } else {
+            const rec = rowToShift(payload.new);
+            shifts[rec.id] = rec;
+          }
+          persistLocalState();
+          onShiftsChanged();
+        })
+        .subscribe((status) => {
+          console.log("Supabase realtime:", status);
+        });
+    }
 
-        // İlkin yükləmə: işçilər
+    function startBackgroundSync() {
+      if (syncStarted) return;
+      syncStarted = true;
+      setInterval(() => {
+        if (document.hidden) return;
+        if (!initialLoaded) connectAndLoad(); else refreshFromCloud();
+      }, 15000);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) return;
+        if (!initialLoaded) connectAndLoad(); else refreshFromCloud();
+      });
+      window.addEventListener("online", () => {
+        if (!initialLoaded) connectAndLoad(); else refreshFromCloud();
+      });
+      window.addEventListener("offline", () => updateConnectionBadge(false));
+    }
+
+    // İlk qoşulma. İnternet yoxdursa xəta verməz, sonra avtomatik yenidən cəhd edir.
+    async function connectAndLoad() {
+      if (!db || cloudBusy > 0) return;
+      try {
+        await flushOutbox();
+
         const empRows = await fetchAllRows("employees");
         if (empRows.length === 0) {
-          // Baza boşdur — ilkin işçi siyahısını yüklə
           const { error } = await db.from("employees").upsert(employees.map(empToRow));
           if (error) throw error;
-        } else {
+        } else if (outbox.length === 0) {
           employees = empRows.map(rowToEmp);
           sortEmployees();
           persistLocalState();
         }
 
-        // İlkin yükləmə: növbələr
         const shiftRows = await fetchAllRows("shifts");
-        const map = {};
-        shiftRows.forEach((r) => { map[r.id] = rowToShift(r); });
-        shifts = map;
-        persistLocalState();
+        if (outbox.length === 0) {
+          const map = {};
+          shiftRows.forEach((r) => { map[r.id] = rowToShift(r); });
+          shifts = map;
+          persistLocalState();
+        }
 
         onEmployeesChanged();
         onShiftsChanged();
-
-        // Real-time dəyişikliklər
-        db.channel("aas-ate-live")
-          .on("postgres_changes", { event: "*", schema: "public", table: "employees" }, (payload) => {
-            if (payload.eventType === "DELETE") {
-              const delId = payload.old && payload.old.id;
-              employees = employees.filter((e) => e.id !== delId);
-            } else {
-              const emp = rowToEmp(payload.new);
-              const idx = employees.findIndex((e) => e.id === emp.id);
-              if (idx >= 0) employees[idx] = emp; else employees.push(emp);
-            }
-            sortEmployees();
-            persistLocalState();
-            onEmployeesChanged();
-          })
-          .on("postgres_changes", { event: "*", schema: "public", table: "shifts" }, (payload) => {
-            if (payload.eventType === "DELETE") {
-              if (payload.old && payload.old.id) delete shifts[payload.old.id];
-            } else {
-              const rec = rowToShift(payload.new);
-              shifts[rec.id] = rec;
-            }
-            persistLocalState();
-            onShiftsChanged();
-          })
-          .subscribe((status) => {
-            console.log("Supabase realtime:", status);
-          });
-
-        // Ehtiyat: realtime işləməsə də 15 saniyədən bir bazadan yenilə
-        setInterval(() => {
-          if (!document.hidden) refreshFromCloud();
-        }, 15000);
-        document.addEventListener("visibilitychange", () => {
-          if (!document.hidden) refreshFromCloud();
-        });
-
+        startRealtime();
+        initialLoaded = true;
         updateConnectionBadge(true);
       } catch (err) {
         console.error("Supabase qoşulma xətası:", err);
-        db = null;
         updateConnectionBadge(false);
       }
+    }
+
+    async function initSupabase() {
+      try {
+        db = createClient(SUPABASE_URL, SUPABASE_KEY);
+      } catch (err) {
+        console.error("Supabase başlatma xətası:", err);
+        db = null;
+        updateConnectionBadge(false);
+        return;
+      }
+      startBackgroundSync();
+      await connectAndLoad();
     }
 
     async function refreshFromCloud() {
       if (!db || cloudBusy > 0) return;
       try {
+        const flushed = await flushOutbox();
         const empRows = await fetchAllRows("employees");
         const shiftRows = await fetchAllRows("shifts");
-        const newEmployees = empRows.length > 0 ? empRows.map(rowToEmp) : employees;
-        const map = {};
-        shiftRows.forEach((r) => { map[r.id] = rowToShift(r); });
 
-        const sig = (e, sh) => JSON.stringify([e, Object.keys(sh).sort().map((k) => sh[k])]);
-        const changed = sig(newEmployees, map) !== sig(employees, shifts);
+        // Göndərilməmiş oflayn yazılar varsa, lokal məlumatı üstündən yazma
+        if (flushed && outbox.length === 0) {
+          const newEmployees = empRows.length > 0 ? empRows.map(rowToEmp) : employees;
+          const map = {};
+          shiftRows.forEach((r) => { map[r.id] = rowToShift(r); });
 
-        if (changed) {
-          employees = newEmployees;
-          sortEmployees();
-          shifts = map;
-          persistLocalState();
-          onEmployeesChanged();
-          onShiftsChanged();
+          const sig = (e, sh) => JSON.stringify([e, Object.keys(sh).sort().map((k) => sh[k])]);
+          const changed = sig(newEmployees, map) !== sig(employees, shifts);
+
+          if (changed) {
+            employees = newEmployees;
+            sortEmployees();
+            shifts = map;
+            persistLocalState();
+            onEmployeesChanged();
+            onShiftsChanged();
+          }
         }
         updateConnectionBadge(true);
       } catch (err) {
@@ -1010,12 +1231,16 @@
     }
 
     function updateConnectionBadge(isCloudConnected) {
+      if (typeof isCloudConnected === "boolean") lastConn = isCloudConnected;
       const badge = document.getElementById("liveStatusBadge");
       if (!badge) return;
-      if (isCloudConnected) {
+      const pending = outbox.length;
+      if (lastConn && pending === 0) {
         badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> Canlı Baza`;
+      } else if (lastConn) {
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span> Göndərilir (${pending})`;
       } else {
-        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Lokal Yaddaş`;
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Lokal Yaddaş${pending ? ` (${pending} gözləyir)` : ""}`;
       }
     }
 
@@ -1364,6 +1589,7 @@
 
     window.logoutSession = function () {
       activeUserId = null;
+      payEditing = false;
       adminViewTarget = "office";
       try { localStorage.removeItem("aas_ate_admin_view"); } catch (e) {}
       selectedSite = null;
@@ -1408,6 +1634,124 @@
       }
     }
 
+    // -----------------------------------------------------------------------
+    // TƏXMİNİ MAAŞ (YALNIZ İŞÇİNİN ÖZ TELEFONUNDA; BAZAYA YAZILMIR, ADMİN GÖRMÜR)
+    // -----------------------------------------------------------------------
+    let payEditing = false;
+
+    function getDayRate(empId) {
+      try {
+        const v = parseFloat(localStorage.getItem(PAY_KEY_PREFIX + empId));
+        return isFinite(v) && v > 0 ? v : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function fmtMoney(n) {
+      let t;
+      try {
+        t = n.toLocaleString("az-AZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      } catch (e) {
+        t = n.toFixed(2);
+      }
+      return t + " " + CURRENCY;
+    }
+
+    function estimateMonthPay(empId, ym) {
+      const rate = getDayRate(empId);
+      if (!rate) return null;
+      let total = 0;
+      let dayN = 0;
+      let nightN = 0;
+      Object.values(shifts).forEach((sh) => {
+        if (sh.empId !== empId || !sh.date || !sh.date.startsWith(ym)) return;
+        if (sh.shift !== "D" && sh.shift !== "N") return; // VAC hesaba qatılmır
+        const hours = SHORT_SHIFT_SITES[sh.site] || STD_SHIFT_HOURS;
+        const factor = hours / STD_SHIFT_HOURS;
+        if (sh.shift === "N") {
+          total += rate * (1 + NIGHT_BONUS) * factor;
+          nightN++;
+        } else {
+          total += rate * factor;
+          dayN++;
+        }
+      });
+      return { total, dayN, nightN };
+    }
+
+    function currentYm() {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    }
+
+    function renderPayCard() {
+      const box = document.getElementById("payCard");
+      if (!box) return;
+      if (!activeUserId) {
+        box.classList.add("hidden");
+        return;
+      }
+      box.classList.remove("hidden");
+      const rate = getDayRate(activeUserId);
+
+      if (!rate || payEditing) {
+        box.innerHTML = `
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Təxmini maaş</p>
+          <p class="text-sm text-slate-700 mt-1">11 saatlıq <b>gündüz növbəsi</b> üçün aldığınız maaşı yazın (${CURRENCY}):</p>
+          <div class="flex items-center gap-2 mt-2">
+            <input id="payRateInput" type="number" inputmode="decimal" step="0.01" min="0" value="${rate || ""}"
+              class="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold text-slate-800" placeholder="məs. 60" />
+            <button type="button" onclick="savePayRate()" class="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold">Saxla</button>
+            ${rate ? `<button type="button" onclick="cancelPayEdit()" class="px-3 py-2.5 rounded-xl border border-slate-300 text-slate-600 text-sm font-bold">Ləğv</button>` : ""}
+          </div>
+          <p class="text-[11px] text-slate-400 mt-2">🔒 Yalnız bu telefonda saxlanılır, admin görmür. İstədiyiniz vaxt dəyişə bilərsiniz.</p>`;
+        return;
+      }
+
+      const ym = currentYm();
+      const est = estimateMonthPay(activeUserId, ym) || { total: 0, dayN: 0, nightN: 0 };
+      const [yy, mm] = ym.split("-");
+      box.innerHTML = `
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Təxmini maaş · ${AZ_MONTHS[parseInt(mm, 10) - 1]} ${yy}</p>
+            <p class="text-2xl font-extrabold text-slate-900 mt-0.5">${fmtMoney(est.total)}</p>
+            <p class="text-[11px] text-slate-500 mt-0.5">Gündüz: ${est.dayN} • Gecə: ${est.nightN}</p>
+          </div>
+          <button type="button" onclick="editPayRate()" class="text-xs font-bold text-emerald-700 hover:underline shrink-0">Maaşı dəyiş</button>
+        </div>
+        <p class="text-[11px] text-slate-400 mt-2">🔒 Yalnız sizin telefonunuzda saxlanılır, admin görmür. Təxmini rəqəmdir.</p>`;
+    }
+
+    window.savePayRate = function () {
+      if (!activeUserId) return;
+      const input = document.getElementById("payRateInput");
+      const v = parseFloat(String(input ? input.value : "").replace(",", "."));
+      if (!isFinite(v) || v <= 0) {
+        showToast("Düzgün məbləğ yazın.", "error");
+        return;
+      }
+      try {
+        localStorage.setItem(PAY_KEY_PREFIX + activeUserId, String(v));
+      } catch (e) {
+        showToast("Telefonda saxlamaq alınmadı.", "error");
+        return;
+      }
+      payEditing = false;
+      renderPayCard();
+      if (!document.getElementById("mobileHistoryView").classList.contains("hidden")) renderWorkerHistory();
+      showToast("Maaş yadda saxlanıldı.");
+    };
+    window.editPayRate = function () {
+      payEditing = true;
+      renderPayCard();
+    };
+    window.cancelPayEdit = function () {
+      payEditing = false;
+      renderPayCard();
+    };
+
     function refreshActiveWorkerUI() {
       if (!activeUserId) return;
       const worker = employees.find((e) => e.id === activeUserId);
@@ -1446,6 +1790,7 @@
 
       renderSiteButtons();
       updateChosenSiteUI();
+      if (!payEditing) renderPayCard();
       if (!document.getElementById("mobileHistoryView").classList.contains("hidden")) {
         renderWorkerHistory();
       }
@@ -1541,6 +1886,17 @@
       document.getElementById("wHistDay").textContent = dayCount;
       document.getElementById("wHistNight").textContent = nightCount;
       document.getElementById("wHistVac").textContent = vacCount;
+
+      const payBox = document.getElementById("wHistPayBox");
+      const payEst = estimateMonthPay(activeUserId, ym);
+      if (payBox) {
+        if (payEst) {
+          payBox.classList.remove("hidden");
+          document.getElementById("wHistPay").textContent = fmtMoney(payEst.total);
+        } else {
+          payBox.classList.add("hidden");
+        }
+      }
 
       const siteBox = document.getElementById("wHistSiteBreakdown");
       const siteEntries = Object.entries(siteStats);
