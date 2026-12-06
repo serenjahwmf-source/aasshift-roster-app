@@ -717,6 +717,7 @@
 
     const SUPABASE_URL = "https://enxqaamutxndagyipifs.supabase.co";
     const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVueHFhYW11dHhuZGFneWlwaWZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NjA4MzcsImV4cCI6MjExMjEzNjgzN30.JDn8RsCyRrVWa3tQDCrIjokV2TQzKwdB3z5K7gSg-Jw";
+    console.log("AAS-ATE: Supabase versiyası v3 yükləndi");
     let db = null; // Supabase client (null => yalnız lokal rejim)
 
     let employees = [];
@@ -823,7 +824,6 @@
 
     function cloudError(err) {
       console.error("Supabase xətası:", err);
-      updateConnectionBadge(false);
     }
     async function cloudUpsertEmployee(emp) {
       if (!db) return;
@@ -918,14 +918,43 @@
             onShiftsChanged();
           })
           .subscribe((status) => {
-            if (status === "SUBSCRIBED") updateConnectionBadge(true);
-            else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") updateConnectionBadge(false);
+            console.log("Supabase realtime:", status);
           });
+
+        // Ehtiyat: realtime işləməsə də 15 saniyədən bir bazadan yenilə
+        setInterval(() => {
+          if (!document.hidden) refreshFromCloud();
+        }, 15000);
+        document.addEventListener("visibilitychange", () => {
+          if (!document.hidden) refreshFromCloud();
+        });
 
         updateConnectionBadge(true);
       } catch (err) {
         console.error("Supabase qoşulma xətası:", err);
         db = null;
+        updateConnectionBadge(false);
+      }
+    }
+
+    async function refreshFromCloud() {
+      if (!db) return;
+      try {
+        const empRows = await fetchAllRows("employees");
+        if (empRows.length > 0) {
+          employees = empRows.map(rowToEmp);
+          sortEmployees();
+        }
+        const shiftRows = await fetchAllRows("shifts");
+        const map = {};
+        shiftRows.forEach((r) => { map[r.id] = rowToShift(r); });
+        shifts = map;
+        persistLocalState();
+        onEmployeesChanged();
+        onShiftsChanged();
+        updateConnectionBadge(true);
+      } catch (err) {
+        console.error("Yeniləmə xətası:", err);
         updateConnectionBadge(false);
       }
     }
