@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AAS-ATE | Sahə Növbə və Tabel Sistemi</title>
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="AAS-ATE" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -718,6 +725,12 @@
     const SUPABASE_URL = "https://enxqaamutxndagyipifs.supabase.co";
     const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVueHFhYW11dHhuZGFneWlwaWZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NjA4MzcsImV4cCI6MjExMjEzNjgzN30.JDn8RsCyRrVWa3tQDCrIjokV2TQzKwdB3z5K7gSg-Jw";
     console.log("AAS-ATE: Supabase versiyası v3 yükləndi");
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("sw.js").catch(() => {});
+      });
+    }
+
     let db = null; // Supabase client (null => yalnız lokal rejim)
 
     let employees = [];
