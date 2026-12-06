@@ -747,6 +747,9 @@
           shifts = savedShifts;
         }
 
+        const savedView = localStorage.getItem("aas_ate_admin_view");
+        if (savedView === "office" || savedView === "mobile") adminViewTarget = savedView;
+
         const savedSession = localStorage.getItem(LOCAL_SESSION_KEY);
         if (savedSession && employees.some((e) => e.id === savedSession)) {
           activeUserId = savedSession;
@@ -1143,6 +1146,7 @@
       const user = employees.find((e) => e.id === activeUserId);
       if (!isAdminEmployee(user)) return; // Hard block for non-admin
       adminViewTarget = target;
+      try { localStorage.setItem("aas_ate_admin_view", target); } catch (e) {}
 
       const workerView = document.getElementById("workerPersonalView");
       const adminView = document.getElementById("officeAdminView");
@@ -1348,6 +1352,7 @@
     window.logoutSession = function () {
       activeUserId = null;
       adminViewTarget = "office";
+      try { localStorage.removeItem("aas_ate_admin_view"); } catch (e) {}
       selectedSite = null;
       persistLocalState();
       applyRoleBasedUI();
