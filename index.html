@@ -183,6 +183,9 @@
   <!-- VIEW 1: PERSONAL MOBILE INTERFACE (STRICTLY PERSONAL DATA ONLY)       -->
   <!-- ===================================================================== -->
   <main id="workerPersonalView" class="hidden flex-1 max-w-lg w-full mx-auto px-4 py-5 space-y-4">
+    <!-- Bildirişlər (admin göndərir) -->
+    <div id="annBox" class="hidden space-y-2"></div>
+
     <!-- Personal Profile Card -->
     <div class="bg-slate-900 text-white rounded-2xl p-4 shadow-md flex items-center justify-between gap-3">
       <div class="flex items-center gap-3 min-w-0">
@@ -352,6 +355,9 @@
         <button onclick="openAddEmployeeModal()" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-sm">
           <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           Yeni İşçi Əlavə Et
+        </button>
+        <button onclick="openAnnouncementsModal()" class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-sm">
+          📢 Bildiriş
         </button>
         <button onclick="exportRosterCSV()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-sm">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -591,6 +597,32 @@
   <!-- ===================================================================== -->
   <!-- MODAL 4: ADD NEW EMPLOYEE (ADMIN)                                     -->
   <!-- ===================================================================== -->
+  <div id="announcementsModal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-extrabold text-slate-900">📢 İşçilərə Bildiriş</h3>
+        <button onclick="closeModal('announcementsModal')" class="text-slate-400 hover:text-slate-700 font-bold">✕</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Başlıq</label>
+          <input type="text" id="annTitleInput" maxlength="120" placeholder="Məsələn: Sabahkı növbə dəyişikliyi"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Mətn</label>
+          <textarea id="annBodyInput" rows="4" maxlength="1000" placeholder="Bildirişin mətni..."
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm"></textarea>
+        </div>
+        <button type="button" onclick="sendAnnouncement()" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm">
+          Hamıya göndər
+        </button>
+      </div>
+      <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mt-5 mb-2">Göndərilmiş bildirişlər</h4>
+      <div id="adminAnnList" class="space-y-2"></div>
+    </div>
+  </div>
+
   <div id="addEmployeeModal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
       <div class="flex items-center justify-between mb-4">
@@ -740,7 +772,7 @@
 
     const SUPABASE_URL = "https://enxqaamutxndagyipifs.supabase.co";
     const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVueHFhYW11dHhuZGFneWlwaWZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NjA4MzcsImV4cCI6MjExMjEzNjgzN30.JDn8RsCyRrVWa3tQDCrIjokV2TQzKwdB3z5K7gSg-Jw";
-    console.log("AAS-ATE: PWA versiyası v5 yükləndi");
+    console.log("AAS-ATE: PWA versiyası v6 yükləndi");
     // ----- PWA: service worker, yeniləmə və quraşdırma bannerləri -----
     const INSTALL_DISMISS_KEY = "aas_ate_install_dismissed";
     let deferredInstallPrompt = null;
@@ -1127,6 +1159,13 @@
         .subscribe((status) => {
           console.log("Supabase realtime:", status);
         });
+
+      // Bildirişlər ayrı kanalda: cədvəl olmasa belə əsas sinxronizasiya pozulmasın
+      try {
+        db.channel("aas-ate-ann")
+          .on("postgres_changes", { event: "*", schema: "public", table: "announcements" }, () => loadAnnouncements())
+          .subscribe();
+      } catch (e) {}
     }
 
     function startBackgroundSync() {
@@ -1169,6 +1208,8 @@
           shifts = map;
           persistLocalState();
         }
+
+        await loadAnnouncements();
 
         onEmployeesChanged();
         onShiftsChanged();
@@ -1219,6 +1260,7 @@
             onShiftsChanged();
           }
         }
+        await loadAnnouncements();
         updateConnectionBadge(true);
       } catch (err) {
         console.error("Yeniləmə xətası:", err);
@@ -1635,6 +1677,226 @@
     }
 
     // -----------------------------------------------------------------------
+    // BİLDİRİŞLƏR (admin yazır -> bütün işçilərin ana ekranında görünür)
+    // -----------------------------------------------------------------------
+    const ANN_CACHE_KEY = "aas_ate_ann_cache";
+    const ANN_READ_PREFIX = "aas_ate_ann_read_";
+    let announcements = [];
+    try {
+      const rawAnn = JSON.parse(localStorage.getItem(ANN_CACHE_KEY) || "[]");
+      if (Array.isArray(rawAnn)) announcements = rawAnn;
+    } catch (e) {}
+    let annShowOld = false;
+
+    function escHtml(str) {
+      return String(str == null ? "" : str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+    function rowToAnn(r) {
+      return { id: r.id, title: r.title || "", body: r.body || "", createdAt: r.created_at, createdBy: r.created_by || "" };
+    }
+    function saveAnnCache() {
+      try { localStorage.setItem(ANN_CACHE_KEY, JSON.stringify(announcements)); } catch (e) {}
+    }
+    function getReadSet(empId) {
+      try {
+        const arr = JSON.parse(localStorage.getItem(ANN_READ_PREFIX + empId) || "[]");
+        return new Set(Array.isArray(arr) ? arr : []);
+      } catch (e) {
+        return new Set();
+      }
+    }
+    function saveReadSet(empId, set) {
+      try { localStorage.setItem(ANN_READ_PREFIX + empId, JSON.stringify(Array.from(set))); } catch (e) {}
+    }
+    function fmtAnnDate(iso) {
+      try {
+        return new Date(iso).toLocaleString("az-AZ", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+      } catch (e) {
+        return "";
+      }
+    }
+
+    async function loadAnnouncements() {
+      if (!db) return;
+      try {
+        const { data, error } = await db
+          .from("announcements")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(50);
+        if (error) throw error;
+        const list = (data || []).map(rowToAnn);
+        if (JSON.stringify(list) !== JSON.stringify(announcements)) {
+          announcements = list;
+          saveAnnCache();
+          renderAnnouncements();
+          renderAdminAnnouncements();
+        }
+      } catch (err) {
+        console.warn("Bildirişlər yüklənmədi (cədvəl yaradılıb?):", (err && err.message) || err);
+      }
+    }
+
+    function renderAnnouncements() {
+      const box = document.getElementById("annBox");
+      if (!box) return;
+      if (!activeUserId || announcements.length === 0) {
+        box.classList.add("hidden");
+        box.innerHTML = "";
+        return;
+      }
+      const readSet = getReadSet(activeUserId);
+      const unread = announcements.filter((a) => !readSet.has(a.id));
+      const old = announcements.filter((a) => readSet.has(a.id)).slice(0, 10);
+
+      let html = "";
+      unread.forEach((a) => {
+        html += `
+          <div class="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3.5 shadow-sm">
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <span class="px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-extrabold tracking-wider">📢 YENİ</span>
+              <span class="text-[11px] text-amber-800/80">${escHtml(fmtAnnDate(a.createdAt))}</span>
+            </div>
+            <p class="font-extrabold text-slate-900 text-sm">${escHtml(a.title)}</p>
+            ${a.body ? `<p class="text-sm text-slate-700 mt-1 whitespace-pre-line break-words">${escHtml(a.body)}</p>` : ""}
+            <div class="mt-2.5 text-right">
+              <button type="button" onclick="markAnnRead('${escHtml(a.id)}')" class="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold">Oxudum</button>
+            </div>
+          </div>`;
+      });
+      if (unread.length > 1) {
+        html += `<div class="text-right"><button type="button" onclick="markAllAnnRead()" class="text-xs font-bold text-slate-500 hover:underline">Hamısını oxudum</button></div>`;
+      }
+      if (old.length > 0) {
+        html += `<button type="button" onclick="toggleOldAnn()" class="w-full text-left text-xs font-bold text-slate-500 hover:text-slate-700 py-1">
+          ${annShowOld ? "▾" : "▸"} Əvvəlki bildirişlər (${old.length})</button>`;
+        if (annShowOld) {
+          old.forEach((a) => {
+            html += `
+              <div class="rounded-xl border border-slate-200 bg-white p-3">
+                <div class="flex items-center justify-between gap-2">
+                  <p class="font-bold text-slate-800 text-xs">${escHtml(a.title)}</p>
+                  <span class="text-[10px] text-slate-400 shrink-0">${escHtml(fmtAnnDate(a.createdAt))}</span>
+                </div>
+                ${a.body ? `<p class="text-xs text-slate-600 mt-1 whitespace-pre-line break-words">${escHtml(a.body)}</p>` : ""}
+              </div>`;
+          });
+        }
+      }
+      box.innerHTML = html;
+      box.classList.toggle("hidden", html === "");
+    }
+
+    window.markAnnRead = function (id) {
+      if (!activeUserId) return;
+      const set = getReadSet(activeUserId);
+      set.add(id);
+      saveReadSet(activeUserId, set);
+      renderAnnouncements();
+    };
+    window.markAllAnnRead = function () {
+      if (!activeUserId) return;
+      const set = getReadSet(activeUserId);
+      announcements.forEach((a) => set.add(a.id));
+      saveReadSet(activeUserId, set);
+      renderAnnouncements();
+    };
+    window.toggleOldAnn = function () {
+      annShowOld = !annShowOld;
+      renderAnnouncements();
+    };
+
+    // ----- Admin tərəfi -----
+    function renderAdminAnnouncements() {
+      const list = document.getElementById("adminAnnList");
+      if (!list) return;
+      if (announcements.length === 0) {
+        list.innerHTML = `<p class="text-xs text-slate-400 py-2">Hələ bildiriş göndərilməyib.</p>`;
+        return;
+      }
+      list.innerHTML = announcements
+        .map(
+          (a) => `
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <p class="font-bold text-slate-900 text-sm break-words">${escHtml(a.title)}</p>
+              <p class="text-[11px] text-slate-400">${escHtml(fmtAnnDate(a.createdAt))}</p>
+            </div>
+            <button type="button" onclick="deleteAnnouncement('${escHtml(a.id)}')" class="shrink-0 text-rose-600 hover:bg-rose-50 rounded-lg px-2 py-1 text-xs font-bold">Sil</button>
+          </div>
+          ${a.body ? `<p class="text-xs text-slate-600 mt-1.5 whitespace-pre-line break-words">${escHtml(a.body)}</p>` : ""}
+        </div>`
+        )
+        .join("");
+    }
+
+    window.openAnnouncementsModal = function () {
+      renderAdminAnnouncements();
+      openModal("announcementsModal");
+      loadAnnouncements();
+    };
+
+    window.sendAnnouncement = async function () {
+      const titleEl = document.getElementById("annTitleInput");
+      const bodyEl = document.getElementById("annBodyInput");
+      const title = titleEl.value.trim();
+      const body = bodyEl.value.trim();
+      if (!title) {
+        showToast("Başlıq yazın.", "warning");
+        return;
+      }
+      if (!db || !navigator.onLine) {
+        showToast("Bildiriş göndərmək üçün internet lazımdır.", "error");
+        return;
+      }
+      const admin = employees.find((e) => e.id === activeUserId);
+      const row = {
+        id: "ann_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        title,
+        body,
+        created_by: admin ? admin.name : ""
+      };
+      const { data, error } = await db.from("announcements").insert(row).select();
+      if (error) {
+        console.error("Bildiriş göndərilmədi:", error);
+        showToast("Göndərilmədi: " + (error.message || "xəta"), "error");
+        return;
+      }
+      const saved = rowToAnn((data && data[0]) || { ...row, created_at: new Date().toISOString() });
+      announcements = [saved, ...announcements.filter((a) => a.id !== saved.id)];
+      saveAnnCache();
+      titleEl.value = "";
+      bodyEl.value = "";
+      renderAdminAnnouncements();
+      renderAnnouncements();
+      showToast("Bildiriş işçilərə göndərildi.");
+    };
+
+    window.deleteAnnouncement = async function (id) {
+      if (!db || !navigator.onLine) {
+        showToast("Silmək üçün internet lazımdır.", "error");
+        return;
+      }
+      if (!window.confirm("Bu bildirişi silmək istəyirsiniz?")) return;
+      const { error } = await db.from("announcements").delete().eq("id", id);
+      if (error) {
+        showToast("Silinmədi: " + (error.message || "xəta"), "error");
+        return;
+      }
+      announcements = announcements.filter((a) => a.id !== id);
+      saveAnnCache();
+      renderAdminAnnouncements();
+      renderAnnouncements();
+      showToast("Bildiriş silindi.");
+    };
+
+    // -----------------------------------------------------------------------
     // TƏXMİNİ MAAŞ (YALNIZ İŞÇİNİN ÖZ TELEFONUNDA; BAZAYA YAZILMIR, ADMİN GÖRMÜR)
     // -----------------------------------------------------------------------
     let payEditing = false;
@@ -1791,6 +2053,7 @@
       renderSiteButtons();
       updateChosenSiteUI();
       if (!payEditing) renderPayCard();
+      renderAnnouncements();
       if (!document.getElementById("mobileHistoryView").classList.contains("hidden")) {
         renderWorkerHistory();
       }

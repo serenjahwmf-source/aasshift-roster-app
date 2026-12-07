@@ -1,6 +1,6 @@
 // AAS-ATE Növbə Sistemi — Service Worker
 // Hər yeni buraxılışda VERSION dəyişdirilməlidir (köhnə keş silinsin deyə).
-const VERSION = "v5";
+const VERSION = "v6";
 const CACHE = "aas-ate-" + VERSION;
 const PRECACHE = [
   "./",
