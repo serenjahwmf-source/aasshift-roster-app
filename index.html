@@ -356,7 +356,7 @@
           <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           Yeni İşçi Əlavə Et
         </button>
-        <button onclick="openAnnouncementsModal()" class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-sm">
+        <button onclick="openAnnouncementsModal()" class="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-sm">
           📢 Bildiriş
         </button>
         <button onclick="exportRosterCSV()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-sm">
@@ -1757,15 +1757,15 @@
       let html = "";
       unread.forEach((a) => {
         html += `
-          <div class="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3.5 shadow-sm">
+          <div class="rounded-2xl border-2 border-red-500 bg-red-50 p-3.5 shadow-md">
             <div class="flex items-center justify-between gap-2 mb-1">
-              <span class="px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-extrabold tracking-wider">📢 YENİ</span>
-              <span class="text-[11px] text-amber-800/80">${escHtml(fmtAnnDate(a.createdAt))}</span>
+              <span class="px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-extrabold tracking-wider animate-pulse">📢 YENİ</span>
+              <span class="text-[11px] text-red-800/80">${escHtml(fmtAnnDate(a.createdAt))}</span>
             </div>
-            <p class="font-extrabold text-slate-900 text-sm">${escHtml(a.title)}</p>
-            ${a.body ? `<p class="text-sm text-slate-700 mt-1 whitespace-pre-line break-words">${escHtml(a.body)}</p>` : ""}
+            <p class="font-extrabold text-red-950 text-sm">${escHtml(a.title)}</p>
+            ${a.body ? `<p class="text-sm text-slate-800 mt-1 whitespace-pre-line break-words">${escHtml(a.body)}</p>` : ""}
             <div class="mt-2.5 text-right">
-              <button type="button" onclick="markAnnRead('${escHtml(a.id)}')" class="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold">Oxudum</button>
+              <button type="button" onclick="markAnnRead('${escHtml(a.id)}')" class="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold">Oxudum</button>
             </div>
           </div>`;
       });
