@@ -57,6 +57,44 @@
         position: static;
       }
     }
+
+    /* Diqqətçəkən yeni bildiriş paneli */
+    .ann-alert-card {
+      background: linear-gradient(135deg, #991b1b 0%, #dc2626 55%, #7f1d1d 100%);
+      border: 2px solid #7f1d1d;
+      color: #fff;
+      box-shadow: 0 8px 22px rgba(127, 29, 29, 0.22);
+    }
+    .ann-blink {
+      animation: annBlink 1.15s ease-in-out infinite;
+    }
+    .ann-marquee {
+      overflow: hidden;
+      white-space: nowrap;
+      border-radius: 8px;
+      background: rgba(69, 10, 10, 0.35);
+      padding: 7px 0;
+    }
+    .ann-marquee-track {
+      display: inline-flex;
+      min-width: max-content;
+      animation: annMarquee 18s linear infinite;
+    }
+    .ann-marquee-track span {
+      padding-right: 3rem;
+    }
+    @keyframes annBlink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.48; }
+    }
+    @keyframes annMarquee {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(-50%); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ann-blink, .ann-marquee-track { animation: none; }
+      .ann-marquee { white-space: normal; }
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -1755,17 +1793,30 @@
       const old = announcements.filter((a) => readSet.has(a.id)).slice(0, 10);
 
       let html = "";
-      unread.forEach((a) => {
+      if (unread.length > 0) {
         html += `
-          <div class="rounded-2xl border-2 border-red-500 bg-red-50 p-3.5 shadow-md">
-            <div class="flex items-center justify-between gap-2 mb-1">
-              <span class="px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-extrabold tracking-wider animate-pulse">📢 YENİ</span>
-              <span class="text-[11px] text-red-800/80">${escHtml(fmtAnnDate(a.createdAt))}</span>
+          <div class="rounded-xl bg-red-700 text-white px-3 py-2.5 shadow-lg border border-red-900 flex items-center justify-between gap-3">
+            <span class="ann-blink text-xs sm:text-sm font-extrabold tracking-wide">🚨 DİQQƏT! YENİ BİLDİRİŞ</span>
+            <span class="shrink-0 rounded-full bg-white text-red-700 px-2.5 py-1 text-xs font-extrabold">${unread.length} OXUNMAMIŞ</span>
+          </div>`;
+      }
+      unread.forEach((a) => {
+        const safeTitle = escHtml(a.title);
+        html += `
+          <div class="ann-alert-card rounded-2xl p-3.5">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="ann-blink px-2 py-1 rounded-md bg-white text-red-700 text-[10px] font-extrabold tracking-wider">📢 YENİ BİLDİRİŞ</span>
+              <span class="text-[11px] text-red-100/90">${escHtml(fmtAnnDate(a.createdAt))}</span>
             </div>
-            <p class="font-extrabold text-red-950 text-sm">${escHtml(a.title)}</p>
-            ${a.body ? `<p class="text-sm text-slate-800 mt-1 whitespace-pre-line break-words">${escHtml(a.body)}</p>` : ""}
-            <div class="mt-2.5 text-right">
-              <button type="button" onclick="markAnnRead('${escHtml(a.id)}')" class="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold">Oxudum</button>
+            <div class="ann-marquee mb-2" aria-label="${safeTitle}">
+              <div class="ann-marquee-track">
+                <span class="font-extrabold text-sm">📢 ${safeTitle}</span>
+                <span aria-hidden="true" class="font-extrabold text-sm">📢 ${safeTitle}</span>
+              </div>
+            </div>
+            ${a.body ? `<p class="text-sm text-white mt-1 whitespace-pre-line break-words">${escHtml(a.body)}</p>` : ""}
+            <div class="mt-3 text-right">
+              <button type="button" onclick="markAnnRead('${escHtml(a.id)}')" class="px-4 py-2 rounded-lg bg-white hover:bg-red-50 text-red-700 text-xs font-extrabold shadow">Oxudum</button>
             </div>
           </div>`;
       });
