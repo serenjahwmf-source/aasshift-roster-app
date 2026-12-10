@@ -264,9 +264,9 @@
         <div class="flex items-center justify-between gap-3">
           <div>
             <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 block">Qeyd Tarixi</span>
-            <span id="selectedDateFormatted" class="text-base font-bold text-slate-900">6 Dekabr 2026</span>
+            <span id="selectedDateFormatted" class="text-base font-bold text-slate-900">-</span>
           </div>
-          <input type="date" id="workerDateInput" value="2026-12-06"
+          <input type="date" id="workerDateInput"
             class="px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold text-slate-800 focus:border-emerald-500 outline-none" />
         </div>
 
@@ -280,7 +280,7 @@
       <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
         <div class="flex items-center justify-between mb-3">
           <h3 class="font-bold text-slate-900 text-base">1. Sahəni seçin</h3>
-          <span class="text-xs font-medium text-slate-400">6 sahə</span>
+          <span class="text-xs font-medium text-slate-400">7 sahə</span>
         </div>
         <div id="siteButtonsGrid" class="grid grid-cols-2 gap-2.5"></div>
       </div>
@@ -319,7 +319,7 @@
       <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
         <div class="flex items-center justify-between gap-2 mb-4">
           <h3 class="font-bold text-slate-900 text-base">Mənim Aylıq Hesabatım</h3>
-          <input type="month" id="workerHistoryMonth" value="2026-12"
+          <input type="month" id="workerHistoryMonth" 
             class="px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold text-slate-800" />
         </div>
 
@@ -370,7 +370,7 @@
       <div class="flex flex-wrap items-center gap-3">
         <div>
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Hesabat Ayı</label>
-          <input type="month" id="officeMonthInput" value="2026-12"
+          <input type="month" id="officeMonthInput" 
             class="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 font-bold text-slate-900 text-sm focus:border-emerald-500 outline-none" />
         </div>
 
@@ -736,7 +736,8 @@
       "SPS CWAA",
       "AAS-ATE",
       "SPS PORT",
-      "Baş Ofis"
+      "Baş Ofis",
+      "Tank Cleaning"
     ];
 
     // ----- Təxmini maaş qaydaları (dəyişmək lazım olsa yalnız bura) -----
@@ -744,6 +745,7 @@
     const SHORT_SHIFT_SITES = { "AAS-ATE": 8 }; // bu sahədə növbə 8 saatdır
     const NIGHT_BONUS = 0.4;                  // gecə növbəsi: gündüz maaşı + 40%
     const CURRENCY = "₼";
+    const FLAT_RATE_SITES = { "Tank Cleaning": 70 }; // sabit gündəlik: saat hesablanmır, gecə +40%
     const PAY_KEY_PREFIX = "aas_ate_dayrate_"; // yalnız işçinin öz telefonunda saxlanılır
 
     const AZ_MONTHS = [
@@ -774,7 +776,8 @@
       { id: "emp_18", name: "Jeyhun Rasulov", defaultSite: "SPS CWAA", position: "Waste Site Operator", group: "SPS Operators", order: 18, pin: "" },
       { id: "emp_19", name: "Vusal Gadirov", defaultSite: "SPS PORT", position: "Waste Site Operator", group: "SPS Operators", order: 19, pin: "" },
       { id: "emp_20", name: "Aliyar Valishov", defaultSite: "SPS CWAA", position: "Waste Site Operator", group: "SPS Operators", order: 20, pin: "" },
-      { id: "emp_21", name: "Togrul Aliyev", defaultSite: "SPS PORT", position: "Waste Site Operator", group: "SPS Operators", order: 21, pin: "" }
+      { id: "emp_21", name: "Togrul Aliyev", defaultSite: "SPS PORT", position: "Waste Site Operator", group: "SPS Operators", order: 21, pin: "" },
+      { id: "emp_22", name: "Qurban Dadashov", defaultSite: "Serenja HWMF", position: "Supervisor (Admin)", group: "Supervisors", order: 3, pin: "" }
     ];
 
     // -----------------------------------------------------------------------
@@ -794,11 +797,23 @@
         .replace(/\s+/g, " ");
     }
 
+    // Yalnız iki admin: Parvin Javadov (emp_01) və Qurban Dadashov
+    const SECOND_ADMIN_ID = "emp_22";
+    const SECOND_ADMIN_NAMES = ["qurban dadashov", "gurban dadashov", "qurban dadasov"];
+    const RESERVED_NAMES = ["parvin javadov", "pervin cavadov", ...SECOND_ADMIN_NAMES];
+
+    function findSecondAdmin() {
+      return (
+        employees.find((e) => e.id === SECOND_ADMIN_ID) ||
+        employees.find((e) => SECOND_ADMIN_NAMES.includes(normalizeAzString(e.name)))
+      );
+    }
+
     function isAdminEmployee(emp) {
       if (!emp) return false;
       if (emp.id === "emp_01") return true;
-      const norm = normalizeAzString(emp.name);
-      return norm === "parvin javadov" || norm === "pervin cavadov";
+      const second = findSecondAdmin();
+      return !!second && second.id === emp.id;
     }
 
     // -----------------------------------------------------------------------
@@ -810,7 +825,7 @@
 
     const SUPABASE_URL = "https://enxqaamutxndagyipifs.supabase.co";
     const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVueHFhYW11dHhuZGFneWlwaWZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NjA4MzcsImV4cCI6MjExMjEzNjgzN30.JDn8RsCyRrVWa3tQDCrIjokV2TQzKwdB3z5K7gSg-Jw";
-    console.log("AAS-ATE: PWA versiyası v6 yükləndi");
+    console.log("AAS-ATE: PWA versiyası v8 yükləndi");
     // ----- PWA: service worker, yeniləmə və quraşdırma bannerləri -----
     const INSTALL_DISMISS_KEY = "aas_ate_install_dismissed";
     let deferredInstallPrompt = null;
@@ -1239,6 +1254,16 @@
           persistLocalState();
         }
 
+        // Qurban Dadashov bazada yoxdursa, əlavə et
+        if (empRows.length > 0 && outbox.length === 0 && !findSecondAdmin()) {
+          const qd = { ...INITIAL_EMPLOYEES.find((e) => e.id === SECOND_ADMIN_ID) };
+          const { error } = await db.from("employees").upsert(empToRow(qd), { onConflict: "id", ignoreDuplicates: true });
+          if (error) throw error;
+          employees.push(qd);
+          sortEmployees();
+          persistLocalState();
+        }
+
         const shiftRows = await fetchAllRows("shifts");
         if (outbox.length === 0) {
           const map = {};
@@ -1637,6 +1662,10 @@
             showToast(`Xoş gəldiniz, ${existingByName.name}!`);
           }
         } else {
+          if (RESERVED_NAMES.includes(normalizeAzString(rawName))) {
+            showToast("Bu adla yeni qeydiyyat mümkün deyil. Siyahıdan seçin.", "error");
+            return;
+          }
           const newId = "emp_" + Date.now();
           const maxOrder = employees.reduce((m, item) => Math.max(m, item.order || 0), 0);
           const newEmp = {
@@ -1973,23 +2002,31 @@
 
     function estimateMonthPay(empId, ym) {
       const rate = getDayRate(empId);
-      if (!rate) return null;
       let total = 0;
+      let flatN = 0;
+      let needsRate = false;
       let dayN = 0;
       let nightN = 0;
       Object.values(shifts).forEach((sh) => {
         if (sh.empId !== empId || !sh.date || !sh.date.startsWith(ym)) return;
         if (sh.shift !== "D" && sh.shift !== "N") return; // VAC hesaba qatılmır
+        if (sh.shift === "N") nightN++; else dayN++;
+        if (FLAT_RATE_SITES[sh.site]) {
+          total += FLAT_RATE_SITES[sh.site] * (sh.shift === "N" ? 1 + NIGHT_BONUS : 1);
+          flatN++;
+          return;
+        }
+        if (!rate) { needsRate = true; return; }
         const hours = SHORT_SHIFT_SITES[sh.site] || STD_SHIFT_HOURS;
         const factor = hours / STD_SHIFT_HOURS;
         if (sh.shift === "N") {
           total += rate * (1 + NIGHT_BONUS) * factor;
-          nightN++;
         } else {
           total += rate * factor;
-          dayN++;
         }
       });
+      // Maaş yazılmayıbsa, yalnız sabit ödənişli günlər olduqda məbləğ göstərilir
+      if (!rate && (needsRate || flatN === 0)) return null;
       return { total, dayN, nightN };
     }
 
@@ -2008,7 +2045,7 @@
       box.classList.remove("hidden");
       const rate = getDayRate(activeUserId);
 
-      if (!rate || payEditing) {
+      if (payEditing || (!rate && !estimateMonthPay(activeUserId, currentYm()))) {
         box.innerHTML = `
           <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Təxmini maaş</p>
           <p class="text-sm text-slate-700 mt-1">11 saatlıq <b>gündüz növbəsi</b> üçün aldığınız maaşı yazın (${CURRENCY}):</p>
@@ -2093,7 +2130,7 @@
           const badgeColor = existingShift.shift === "D" ? "bg-amber-100 text-amber-900" : "bg-indigo-100 text-indigo-900";
           statusBox.innerHTML = `
             <div class="flex items-center justify-between w-full gap-2">
-              <span class="text-slate-700">Mövcud qeyd: <strong class="text-slate-900">${existingShift.site}</strong></span>
+              <span class="text-slate-700">Mövcud qeyd: <strong class="text-slate-900">${escHtml(existingShift.site)}</strong></span>
               <span class="px-2.5 py-1 rounded-lg ${badgeColor} text-xs font-bold shrink-0">${shiftLabel}</span>
             </div>`;
         }
@@ -2172,7 +2209,7 @@
 
     function renderWorkerHistory() {
       if (!activeUserId) return;
-      const ym = document.getElementById("workerHistoryMonth").value || "2026-12";
+      const ym = document.getElementById("workerHistoryMonth").value || currentYm();
       // Filter strictly to ONLY activeUserId
       const workerShifts = Object.values(shifts)
         .filter((s) => s.empId === activeUserId && s.date && s.date.startsWith(ym))
@@ -2221,7 +2258,7 @@
           .map(
             ([st, counts]) => `
           <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-            <span class="font-bold text-slate-800">${st}</span>
+            <span class="font-bold text-slate-800">${escHtml(st)}</span>
             <div class="flex items-center gap-2">
               <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">D: ${counts.D}</span>
               <span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 font-bold">N: ${counts.N}</span>
@@ -2247,14 +2284,14 @@
 
             const editBtn =
               s.shift !== "VAC"
-                ? `<button onclick="jumpToEditWorkerDate('${s.date}', '${s.site}')" class="text-xs text-emerald-700 font-bold hover:underline ml-2">Dəyiş</button>`
+                ? `<button onclick="jumpToEditWorkerDate('${s.date}', '${escHtml(s.site)}')" class="text-xs text-emerald-700 font-bold hover:underline ml-2">Dəyiş</button>`
                 : "";
 
             return `
             <div class="py-2.5 flex items-center justify-between gap-2 text-xs">
               <div>
                 <div class="font-bold text-slate-900">${formatAzDate(s.date)}</div>
-                <div class="text-slate-500">${s.shift === "VAC" ? "Ofis təyinatı" : s.site}</div>
+                <div class="text-slate-500">${s.shift === "VAC" ? "Ofis təyinatı" : escHtml(s.site)}</div>
               </div>
               <div class="flex items-center">
                 ${badge}
@@ -2308,7 +2345,7 @@
       const currentAdmin = employees.find((e) => e.id === activeUserId);
       if (!isAdminEmployee(currentAdmin)) return; // Strictly block non-admins
 
-      const ym = document.getElementById("officeMonthInput").value || "2026-12";
+      const ym = document.getElementById("officeMonthInput").value || currentYm();
       const siteFilter = document.getElementById("officeSiteFilter").value || "ALL";
       const searchQuery = normalizeAzString(document.getElementById("officeSearchInput").value || "");
 
@@ -2403,21 +2440,21 @@
             const matchesSite = siteFilter === "ALL" || (record && record.site === siteFilter);
 
             let cellContent = "";
-            let cellTitle = `${emp.name} • ${formatAzDate(dateStr)} (Klikləyərək düzəliş edin)`;
+            let cellTitle = `${escHtml(emp.name)} • ${formatAzDate(dateStr)} (Klikləyərək düzəliş edin)`;
 
             if (record && matchesSite) {
               if (record.shift === "D") {
                 empD++;
                 cellContent = `<span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-amber-400 text-slate-950 font-extrabold text-[11px] shadow-xs">D</span>`;
-                cellTitle = `${emp.name} | ${formatAzDate(dateStr)} | Sahə: ${record.site} | Gündüz (D)`;
+                cellTitle = `${escHtml(emp.name)} | ${formatAzDate(dateStr)} | Sahə: ${escHtml(record.site)} | Gündüz (D)`;
               } else if (record.shift === "N") {
                 empN++;
                 cellContent = `<span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-indigo-600 text-white font-extrabold text-[11px] shadow-xs">N</span>`;
-                cellTitle = `${emp.name} | ${formatAzDate(dateStr)} | Sahə: ${record.site} | Gecə (N)`;
+                cellTitle = `${escHtml(emp.name)} | ${formatAzDate(dateStr)} | Sahə: ${escHtml(record.site)} | Gecə (N)`;
               } else if (record.shift === "VAC") {
                 empVac++;
                 cellContent = `<span class="inline-flex items-center justify-center px-1 h-6 rounded-md bg-rose-500 text-white font-extrabold text-[10px] shadow-xs">VAC</span>`;
-                cellTitle = `${emp.name} | ${formatAzDate(dateStr)} | Məzuniyyət (VAC)`;
+                cellTitle = `${escHtml(emp.name)} | ${formatAzDate(dateStr)} | Məzuniyyət (VAC)`;
               }
             }
 
@@ -2445,7 +2482,7 @@
               </td>
               <td class="sticky-col-2 bg-white group-hover:bg-slate-50 py-2 px-3 border-r border-slate-200">
                 <button onclick="openEmployeeDetail('${emp.id}')" class="text-left font-bold text-slate-900 hover:text-emerald-700 hover:underline flex items-center gap-1.5 w-full">
-                  <span class="truncate">${emp.name}</span>
+                  <span class="truncate">${escHtml(emp.name)}</span>
                 </button>
               </td>
               <td class="sticky-col-3 bg-white group-hover:bg-slate-50 py-2 px-3 text-slate-600 font-medium border-r border-slate-200 truncate max-w-[130px]">
@@ -2481,7 +2518,7 @@
       const emp = employees.find((e) => e.id === empId);
       if (!emp) return;
 
-      const ym = document.getElementById("officeMonthInput").value || "2026-12";
+      const ym = document.getElementById("officeMonthInput").value || currentYm();
       document.getElementById("detailMonthBadge").textContent = formatAzMonth(ym);
       document.getElementById("detailEmployeeName").textContent = emp.name;
       document.getElementById("detailEmployeePosition").textContent = `${emp.position || "Sahə İşçisi"} • Əsas sahə: ${emp.defaultSite || "-"}`;
@@ -2537,7 +2574,7 @@
           return `
           <div class="p-3 rounded-xl border ${activeClass} flex items-center justify-between gap-2">
             <div>
-              <div class="font-bold text-slate-900 text-sm">${siteName}</div>
+              <div class="font-bold text-slate-900 text-sm">${escHtml(siteName)}</div>
               <div class="text-xs text-slate-500 mt-0.5">Cəmi: <strong class="text-slate-800">${stat.total} gün</strong></div>
             </div>
             <div class="flex items-center gap-1.5 text-xs">
@@ -2563,7 +2600,7 @@
             return `
             <div class="px-3.5 py-2.5 flex items-center justify-between">
               <span class="font-semibold text-slate-800">${formatAzDate(s.date)}</span>
-              <span class="text-slate-600 font-medium">${s.shift === "VAC" ? "Ofis Qeydi" : s.site}</span>
+              <span class="text-slate-600 font-medium">${s.shift === "VAC" ? "Ofis Qeydi" : escHtml(s.site)}</span>
               ${badge}
             </div>`;
           })
@@ -2630,7 +2667,7 @@
       }
       pendingDeleteEmpId = empId;
       document.getElementById("deleteEmpConfirmText").innerHTML =
-        `<strong>${emp.name}</strong> adlı işçini siyahıdan və cədvəldən silmək istədiyinizə əminsiniz?`;
+        `<strong>${escHtml(emp.name)}</strong> adlı işçini siyahıdan və cədvəldən silmək istədiyinizə əminsiniz?`;
       openModal("deleteEmployeeModal");
     };
 
@@ -2797,7 +2834,7 @@
     // 12. CSV / EXCEL EXPORT
     // -----------------------------------------------------------------------
     window.exportRosterCSV = function () {
-      const ym = document.getElementById("officeMonthInput").value || "2026-12";
+      const ym = document.getElementById("officeMonthInput").value || currentYm();
       const [year, month] = ym.split("-").map(Number);
       const daysCount = getDaysInMonth(year, month);
 
@@ -2870,6 +2907,30 @@
     // -----------------------------------------------------------------------
     // 13. BOOTSTRAP
     // -----------------------------------------------------------------------
+    function todayStr() {
+      return `${currentYm()}-${String(new Date().getDate()).padStart(2, "0")}`;
+    }
+    let lastToday = todayStr();
+    document.getElementById("workerDateInput").value = lastToday;
+    document.getElementById("workerHistoryMonth").value = currentYm();
+    document.getElementById("officeMonthInput").value = currentYm();
+
+    // Proqram açıq qalıb gün dəyişibsə, yeni günə keç
+    function rollToToday() {
+      const now = todayStr();
+      if (document.hidden || now === lastToday) return;
+      const dateEl = document.getElementById("workerDateInput");
+      if (dateEl.value === lastToday) dateEl.value = now;
+      for (const id of ["workerHistoryMonth", "officeMonthInput"]) {
+        const el = document.getElementById(id);
+        if (el.value === lastToday.slice(0, 7)) el.value = currentYm();
+      }
+      lastToday = now;
+      onShiftsChanged();
+    }
+    document.addEventListener("visibilitychange", rollToToday);
+    setInterval(rollToToday, 60000);
+
     loadInitialLocalState();
     populateAllSiteSelects();
     populateWorkerLoginSelect();
