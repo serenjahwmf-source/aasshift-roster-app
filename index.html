@@ -39,6 +39,7 @@
     }
     #masterRosterTable thead { position: sticky; top: 0; z-index: 30; }
     .roster-scroll { max-height: calc(100vh - 100px); overflow: auto; }
+    .vac-date { display: block; box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; height: 38px; -webkit-appearance: none; appearance: none; }
     .sticky-col-1 {
       position: sticky;
       left: 0;
@@ -488,6 +489,7 @@
           <span id="confShift" class="font-bold text-slate-900">-</span>
         </div>
       </div>
+      <p id="confVacWarn" class="hidden mb-3 text-xs font-semibold text-rose-700">Bu gün məzuniyyətdəsiniz. Təsdiq etsəniz, bu gündən sonrakı məzuniyyət günləri silinəcək.</p>
 
       <div class="grid grid-cols-2 gap-3">
         <button type="button" onclick="closeModal('confirmShiftModal')"
@@ -600,13 +602,13 @@
   <!-- MODAL 3: OFFICE CELL OVERRIDE / VAC ASSIGNMENT                        -->
   <!-- ===================================================================== -->
   <div id="vacModal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl">
-      <h3 class="text-lg font-extrabold text-slate-900 mb-3">Məzuniyyət</h3>
-      <label class="block text-xs font-semibold text-slate-500 mb-2">Başlanğıc tarixi<input type="date" id="vacStart" class="mt-1 w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900"></label>
-      <label class="block text-xs font-semibold text-slate-500">Son tarix<input type="date" id="vacEnd" class="mt-1 w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900"></label>
+    <div class="bg-white rounded-2xl w-full p-4 overflow-hidden shadow-2xl" style="max-width:280px">
+      <h3 class="text-base font-extrabold text-slate-900 mb-3">Məzuniyyət</h3>
+      <label class="block text-xs font-semibold text-slate-500 mb-2">Başlanğıc tarixi<input type="date" id="vacStart" class="vac-date mt-1 rounded-lg border border-slate-300 bg-slate-50 px-2 text-sm text-slate-900"></label>
+      <label class="block text-xs font-semibold text-slate-500">Son tarix<input type="date" id="vacEnd" class="vac-date mt-1 rounded-lg border border-slate-300 bg-slate-50 px-2 text-sm text-slate-900"></label>
       <div class="grid grid-cols-2 gap-3 mt-4">
-        <button type="button" onclick="closeModal('vacModal')" class="py-2.5 rounded-xl border border-slate-300 font-bold text-sm text-slate-700">Ləğv et</button>
-        <button type="button" onclick="submitVacation()" class="py-2.5 rounded-xl bg-rose-500 text-white font-bold text-sm">Təsdiq et</button>
+        <button type="button" onclick="closeModal('vacModal')" class="py-2 rounded-lg border border-slate-300 font-bold text-sm text-slate-700">Ləğv et</button>
+        <button type="button" onclick="submitVacation()" class="py-2 rounded-lg bg-rose-500 text-white font-bold text-sm">Təsdiq et</button>
       </div>
     </div>
   </div>
@@ -2185,11 +2187,6 @@
 
       const dateVal = document.getElementById("workerDateInput").value;
       const key = `${activeUserId}_${dateVal}`;
-      if (shifts[key] && shifts[key].shift === "VAC") {
-        showToast("Bu gün Məzuniyyət kimi qeyd edilib.", "error");
-        return;
-      }
-
       const worker = employees.find((e) => e.id === activeUserId);
       pendingConfirmation = {
         empId: activeUserId,
@@ -2203,6 +2200,7 @@
       document.getElementById("confSite").textContent = selectedSite;
       document.getElementById("confShift").textContent = shiftCode === "D" ? "Gündüz (D)" : "Gecə (N)";
 
+      document.getElementById("confVacWarn").classList.toggle("hidden", !isVacDay(activeUserId, dateVal));
       openModal("confirmShiftModal");
     };
 
@@ -2220,6 +2218,15 @@
         updatedAt: new Date().toISOString(),
         updatedBy: "worker"
       };
+
+      if (isVacDay(empId, date)) {
+        // İşə çağırılıb: bu gün və sonrakı məzuniyyət günləri silinir
+        vacBlock(empId, date).filter((d) => d >= date).forEach((d) => {
+          const k = `${empId}_${d}`;
+          delete shifts[k];
+          if (db && d !== date) cloudDeleteShift(k);
+        });
+      }
 
       shifts[key] = record;
       persistLocalState();
