@@ -37,6 +37,8 @@
     .roster-scroll::-webkit-scrollbar-thumb:hover {
       background: #64748b;
     }
+    #masterRosterTable thead { position: sticky; top: 0; z-index: 30; }
+    .roster-scroll { max-height: calc(100vh - 100px); overflow: auto; }
     .sticky-col-1 {
       position: sticky;
       left: 0;
@@ -285,7 +287,17 @@
         <div id="siteButtonsGrid" class="grid grid-cols-2 gap-2.5"></div>
       </div>
 
-      <!-- STEP 2: DAY / NIGHT SHIFT BUTTONS (NO VAC FOR WORKERS) -->
+      <div class="bg-white rounded-2xl p-4 border border-rose-200 shadow-sm">
+        <h3 class="font-bold text-slate-900 text-base mb-2">Məzuniyyət (VAC)</h3>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="text-xs font-semibold text-slate-500">Başlanğıc<input type="date" id="vacStart" class="mt-1 w-full px-2 py-2 rounded-xl border border-slate-300 text-sm text-slate-900"></label>
+          <label class="text-xs font-semibold text-slate-500">Son gün<input type="date" id="vacEnd" class="mt-1 w-full px-2 py-2 rounded-xl border border-slate-300 text-sm text-slate-900"></label>
+        </div>
+        <button type="button" onclick="submitVacation()" class="mt-3 w-full py-2.5 rounded-xl bg-rose-500 text-white font-bold text-sm">VAC götür</button>
+        <div id="vacList" class="mt-2 text-sm text-rose-700 font-semibold"></div>
+      </div>
+
+      <!-- STEP 2: DAY / NIGHT SHIFT BUTTONS -->
       <div id="shiftSelectionCard" class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm transition-all">
         <div class="flex items-center justify-between mb-3">
           <h3 class="font-bold text-slate-900 text-base">2. Növbəni seçin</h3>
@@ -342,6 +354,7 @@
           </div>
         </div>
 
+        <p class="text-xs font-semibold text-rose-700 mb-2">Qeyd: təxmini maaşa VAC günləri daxil deyil. VAC ofis tərəfindən əlavə hesablanacaq.</p>
         <div id="wHistPayBox" class="hidden mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
           <span class="text-xs font-bold text-emerald-900">Təxmini maaş (seçilən ay)</span>
           <span id="wHistPay" class="text-base font-extrabold text-emerald-900">-</span>
@@ -451,7 +464,7 @@
 
     <!-- MASTER ROSTER TABLE -->
     <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-      <div class="roster-scroll overflow-x-auto">
+      <div class="roster-scroll">
         <table id="masterRosterTable" class="w-full border-collapse text-xs">
           <thead id="rosterTableHead"></thead>
           <tbody id="rosterTableBody" class="divide-y divide-slate-200"></tbody>
@@ -622,6 +635,13 @@
         <div id="officeCellSiteWrapper">
           <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Sahə (D və ya N üçün)</label>
           <select id="officeCellSiteSelect" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold text-slate-900"></select>
+        </div>
+
+        <div id="ocVacBox" class="hidden p-3 rounded-xl border border-rose-200 bg-rose-50 space-y-2">
+          <p id="ocVacInfo" class="text-xs font-bold text-rose-800"></p>
+          <label class="block text-xs font-semibold text-slate-600">İşə qayıtma tarixi<input type="date" id="ocReturnDate" class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"></label>
+          <button type="button" onclick="recallVacation(false)" class="w-full py-2 rounded-xl bg-slate-900 text-white font-bold text-sm">Qayıtma tarixini tətbiq et</button>
+          <button type="button" onclick="recallVacation(true)" class="w-full py-2 rounded-xl border border-rose-400 text-rose-700 font-bold text-sm">VAC-ı sil</button>
         </div>
 
         <div class="grid grid-cols-2 gap-3 pt-2">
@@ -2071,7 +2091,8 @@
           </div>
           <button type="button" onclick="editPayRate()" class="text-xs font-bold text-emerald-700 hover:underline shrink-0">Maaşı dəyiş</button>
         </div>
-        <p class="text-[11px] text-slate-400 mt-2">🔒 Yalnız sizin telefonunuzda saxlanılır, admin görmür. Təxmini rəqəmdir.</p>`;
+        <p class="text-[11px] text-slate-400 mt-2">🔒 Yalnız sizin telefonunuzda saxlanılır, admin görmür. Təxmini rəqəmdir.</p>
+        <p class="text-xs font-semibold text-rose-700 mt-1">Qeyd: təxmini maaşa VAC günləri daxil deyil. VAC ofis tərəfindən əlavə hesablanacaq.</p>`;
     }
 
     window.savePayRate = function () {
@@ -2122,7 +2143,7 @@
         if (existingShift.shift === "VAC") {
           statusBox.innerHTML = `
             <div class="flex items-center justify-between w-full">
-              <span class="font-semibold text-rose-700">Bu gün Ofis tərəfindən <strong>VAC (Məzuniyyət)</strong> kimi qeyd edilib.</span>
+              <span class="font-semibold text-rose-700">Bu gün <strong>VAC (Məzuniyyət)</strong> kimi qeyd edilib.</span>
               <span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-xs font-bold">VAC</span>
             </div>`;
         } else {
@@ -2138,6 +2159,7 @@
         statusBox.innerHTML = `<span class="text-slate-500">Bu tarix üçün hələ qeyd yoxdur. Aşağıdan sahə və növbə seçin.</span>`;
       }
 
+      renderVacList();
       renderSiteButtons();
       updateChosenSiteUI();
       if (!payEditing) renderPayCard();
@@ -2160,7 +2182,7 @@
       const dateVal = document.getElementById("workerDateInput").value;
       const key = `${activeUserId}_${dateVal}`;
       if (shifts[key] && shifts[key].shift === "VAC") {
-        showToast("Bu gün ofis tərəfindən VAC (Məzuniyyət) təyin edilib.", "error");
+        showToast("Bu gün VAC (Məzuniyyət) kimi qeyd edilib.", "error");
         return;
       }
 
@@ -2291,7 +2313,7 @@
             <div class="py-2.5 flex items-center justify-between gap-2 text-xs">
               <div>
                 <div class="font-bold text-slate-900">${formatAzDate(s.date)}</div>
-                <div class="text-slate-500">${s.shift === "VAC" ? "Ofis təyinatı" : escHtml(s.site)}</div>
+                <div class="text-slate-500">${s.shift === "VAC" ? "Məzuniyyət" : escHtml(s.site)}</div>
               </div>
               <div class="flex items-center">
                 ${badge}
@@ -2726,6 +2748,16 @@
       }
 
       selectOfficeCellStatus(officeCellEditContext.selectedStatus);
+      const isVac = !!existing && existing.shift === "VAC";
+      document.getElementById("ocVacBox").classList.toggle("hidden", !isVac);
+      if (isVac) {
+        const days = vacBlock(empId, dateStr);
+        document.getElementById("ocVacInfo").textContent = `VAC: ${formatAzDate(days[0])} – ${formatAzDate(days[days.length - 1])}`;
+        const inp = document.getElementById("ocReturnDate");
+        inp.min = days[0];
+        inp.max = days[days.length - 1];
+        inp.value = dateStr;
+      }
       openModal("officeCellModal");
     };
 
@@ -2789,6 +2821,88 @@
         }
       }
     };
+
+    function addDay(d, n) {
+      const x = new Date(d + "T00:00:00Z");
+      x.setUTCDate(x.getUTCDate() + n);
+      return x.toISOString().slice(0, 10);
+    }
+    function isVacDay(empId, d) {
+      const r = shifts[`${empId}_${d}`];
+      return !!r && r.shift === "VAC";
+    }
+    // Ardıcıl VAC günləri (bir məzuniyyət dövrü)
+    function vacBlock(empId, d) {
+      let start = d;
+      while (isVacDay(empId, addDay(start, -1))) start = addDay(start, -1);
+      const days = [];
+      for (let x = start; isVacDay(empId, x); x = addDay(x, 1)) days.push(x);
+      return days;
+    }
+    function refreshAfterVac() {
+      persistLocalState();
+      refreshActiveWorkerUI();
+      const me = employees.find((e) => e.id === activeUserId);
+      if (isAdminEmployee(me)) renderOfficeRoster();
+    }
+
+    window.submitVacation = function () {
+      const from = document.getElementById("vacStart").value;
+      const to = document.getElementById("vacEnd").value;
+      if (!activeUserId || !from || !to) return showToast("Başlanğıc və son tarixi seçin.", "warning");
+      if (from < todayStr() || to < from) return showToast("Tarixləri düzgün seçin.", "warning");
+      const days = [];
+      for (let d = from; d <= to; d = addDay(d, 1)) days.push(d);
+      if (days.length > 60) return showToast("Ən çox 60 gün seçmək olar.", "warning");
+      const busy = days.filter((d) => shifts[`${activeUserId}_${d}`]);
+      if (busy.length) return showToast(`${formatAzDate(busy[0])} tarixində artıq qeyd var. Ofislə əlaqə saxlayın.`, "error");
+      if (!confirm(`${formatAzDate(from)} – ${formatAzDate(to)} (${days.length} gün) VAC təsdiq edilsin?`)) return;
+      days.forEach((d) => {
+        const rec = { id: `${activeUserId}_${d}`, empId: activeUserId, date: d, site: "VAC", shift: "VAC", updatedAt: new Date().toISOString(), updatedBy: "worker" };
+        shifts[rec.id] = rec;
+        if (db) cloudUpsertShift(rec);
+      });
+      document.getElementById("vacStart").value = "";
+      document.getElementById("vacEnd").value = "";
+      refreshAfterVac();
+      showToast("VAC qeyd edildi.");
+    };
+
+    window.recallVacation = function (removeAll) {
+      if (!officeCellEditContext) return;
+      const { empId, date } = officeCellEditContext;
+      const block = vacBlock(empId, date);
+      let from = document.getElementById("ocReturnDate").value;
+      // Silmə: başlamış məzuniyyətin keçmiş günləri saxlanılır
+      if (removeAll) from = block[block.length - 1] < todayStr() ? block[0] : todayStr();
+      const gone = block.filter((d) => d >= from);
+      if (!from || !gone.length) return showToast("Tarixi düzgün seçin.", "warning");
+      if (!confirm(`${gone.length} VAC günü silinsin?`)) return;
+      gone.forEach((d) => {
+        const key = `${empId}_${d}`;
+        delete shifts[key];
+        if (db) cloudDeleteShift(key);
+      });
+      closeModal("officeCellModal");
+      refreshAfterVac();
+      showToast("VAC yeniləndi.");
+    };
+
+    function renderVacList() {
+      const t = todayStr();
+      const seen = new Set();
+      const lines = [];
+      Object.values(shifts)
+        .filter((r) => r.empId === activeUserId && r.shift === "VAC" && r.date >= t)
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .forEach((r) => {
+          if (seen.has(r.date)) return;
+          const days = vacBlock(activeUserId, r.date);
+          days.forEach((d) => seen.add(d));
+          lines.push(`<div>VAC: ${formatAzDate(days[0])} – ${formatAzDate(days[days.length - 1])}</div>`);
+        });
+      document.getElementById("vacList").innerHTML = lines.join("");
+    }
 
     window.openAddEmployeeModal = function () {
       document.getElementById("newEmpName").value = "";
