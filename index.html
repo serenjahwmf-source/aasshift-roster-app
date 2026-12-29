@@ -2165,6 +2165,11 @@
         statusBox.innerHTML = `<span class="text-slate-500">Bu tarix üçün hələ qeyd yoxdur. Aşağıdan sahə və növbə seçin.</span>`;
       }
 
+      if (existingShift) {
+        statusBox.firstElementChild.insertAdjacentHTML("beforeend",
+          `<button type="button" onclick="deleteMyShift('${dateVal}')" class="ml-2 px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 text-xs font-bold shrink-0">Sil</button>`);
+      }
+
       renderVacList();
       renderSiteButtons();
       updateChosenSiteUI();
@@ -2238,6 +2243,36 @@
       if (db) {
         cloudUpsertShift(record);
       }
+    };
+
+    // İşçi yalnız öz qeydini silə bilər (açar activeUserId ilə qurulur)
+    function removeMyDays(dates) {
+      dates.forEach((d) => {
+        const key = `${activeUserId}_${d}`;
+        delete shifts[key];
+        if (db) cloudDeleteShift(key);
+      });
+      refreshAfterVac();
+      renderWorkerHistory();
+    }
+
+    window.deleteMyShift = function (date) {
+      const rec = activeUserId && shifts[`${activeUserId}_${date}`];
+      if (!rec) return;
+      const what = rec.shift === "VAC" ? "Məzuniyyət" : `${rec.site} — ${rec.shift === "D" ? "Gündüz" : "Gecə"}`;
+      if (!confirm(`${formatAzDate(date)}\n${what}\n\nBu qeyd silinsin?`)) return;
+      removeMyDays([date]);
+      showToast("Qeyd silindi.");
+    };
+
+    window.deleteMyVacation = function (date) {
+      if (!activeUserId) return;
+      // Başlamış məzuniyyətin keçmiş günləri saxlanılır
+      const days = vacBlock(activeUserId, date).filter((d) => d >= todayStr());
+      if (!days.length) return;
+      if (!confirm(`${formatAzDate(days[0])} – ${formatAzDate(days[days.length - 1])}\n${days.length} məzuniyyət günü silinsin?`)) return;
+      removeMyDays(days);
+      showToast("Məzuniyyət silindi.");
     };
 
     function renderWorkerHistory() {
@@ -2318,6 +2353,7 @@
               <div class="flex items-center">
                 ${badge}
                 ${editBtn}
+                <button type="button" onclick="deleteMyShift('${s.date}')" class="text-xs text-rose-700 font-bold hover:underline ml-1 px-2 py-2">Sil</button>
               </div>
             </div>`;
           })
@@ -2900,7 +2936,7 @@
           if (seen.has(r.date)) return;
           const days = vacBlock(activeUserId, r.date);
           days.forEach((d) => seen.add(d));
-          lines.push(`<div>Məzuniyyət: ${formatAzDate(days[0])} – ${formatAzDate(days[days.length - 1])}</div>`);
+          lines.push(`<div class="flex items-center justify-between gap-2"><span>Məzuniyyət: ${formatAzDate(days[0])} – ${formatAzDate(days[days.length - 1])}</span><button type="button" onclick="deleteMyVacation('${r.date}')" class="px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 text-xs font-bold shrink-0">Sil</button></div>`);
         });
       document.getElementById("vacList").innerHTML = lines.join("");
     }
