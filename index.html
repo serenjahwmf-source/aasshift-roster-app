@@ -1308,6 +1308,7 @@
 
         await loadAnnouncements();
         await loadVacBalances();
+        await syncPayRate();
 
         onEmployeesChanged();
         onShiftsChanged();
@@ -1360,6 +1361,7 @@
         }
         await loadAnnouncements();
         await loadVacBalances();
+        await syncPayRate();
         updateConnectionBadge(true);
       } catch (err) {
         console.error("Yeniləmə xətası:", err);
@@ -1822,6 +1824,37 @@
     function saveReadSet(empId, set) {
       try { localStorage.setItem(ANN_READ_PREFIX + empId, JSON.stringify(Array.from(set))); } catch (e) {}
     }
+
+    // "Oxudum" qeydləri bazada saxlanılır ki, telefon və kompüter eyni görsün
+    async function pushAnnReads(empId, ids) {
+      if (!db || !ids.length) return;
+      try {
+        const { error } = await db.from("ann_reads").upsert(ids.map((id) => ({ emp_id: empId, ann_id: String(id) })), { onConflict: "emp_id,ann_id", ignoreDuplicates: true });
+        if (error) console.warn("Oxundu qeydi göndərilmədi:", error.message);
+      } catch (e) {}
+    }
+
+    async function syncAnnReads() {
+      const empId = activeUserId;
+      if (!db || !empId) return;
+      try {
+        const { data, error } = await db.from("ann_reads").select("ann_id").eq("emp_id", empId);
+        if (error) throw error;
+        const cloud = new Set((data || []).map((r) => r.ann_id));
+        const local = getReadSet(empId);
+        const known = new Set(Array.from(local, String));
+        // Göndərilməmiş yerli qeydlər bazaya, bazadakılar isə bu cihaza
+        await pushAnnReads(empId, Array.from(known).filter((id) => !cloud.has(id)));
+        const fresh = announcements.filter((a) => cloud.has(String(a.id)) && !local.has(a.id));
+        if (fresh.length) {
+          fresh.forEach((a) => local.add(a.id));
+          saveReadSet(empId, local);
+          if (activeUserId === empId) renderAnnouncements();
+        }
+      } catch (e) {
+        console.warn("Oxundu qeydləri yüklənmədi:", (e && e.message) || e);
+      }
+    }
     function fmtAnnDate(iso) {
       try {
         return new Date(iso).toLocaleString("az-AZ", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -1846,6 +1879,7 @@
           renderAnnouncements();
           renderAdminAnnouncements();
         }
+        await syncAnnReads();
       } catch (err) {
         console.warn("Bildirişlər yüklənmədi (cədvəl yaradılıb?):", (err && err.message) || err);
       }
@@ -1919,6 +1953,7 @@
       const set = getReadSet(activeUserId);
       set.add(id);
       saveReadSet(activeUserId, set);
+      pushAnnReads(activeUserId, [id]);
       renderAnnouncements();
     };
     window.markAllAnnRead = function () {
@@ -1926,6 +1961,7 @@
       const set = getReadSet(activeUserId);
       announcements.forEach((a) => set.add(a.id));
       saveReadSet(activeUserId, set);
+      pushAnnReads(activeUserId, announcements.map((a) => a.id));
       renderAnnouncements();
     };
     window.toggleOldAnn = function () {
@@ -2097,7 +2133,7 @@
             <button type="button" onclick="savePayRate()" class="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold">Saxla</button>
             ${rate ? `<button type="button" onclick="cancelPayEdit()" class="px-3 py-2.5 rounded-xl border border-slate-300 text-slate-600 text-sm font-bold">Ləğv</button>` : ""}
           </div>
-          <p class="text-[11px] text-slate-400 mt-2">🔒 Yalnız bu telefonda saxlanılır, admin görmür. İstədiyiniz vaxt dəyişə bilərsiniz.</p>`;
+          <p class="text-[11px] text-slate-400 mt-2">Bazada saxlanılır, bütün cihazlarınızda görünür. İstədiyiniz vaxt dəyişə bilərsiniz.</p>`;
         return;
       }
 
@@ -2113,11 +2149,37 @@
           </div>
           <button type="button" onclick="editPayRate()" class="text-xs font-bold text-emerald-700 hover:underline shrink-0">Maaşı dəyiş</button>
         </div>
-        <p class="text-[11px] text-slate-400 mt-2">🔒 Yalnız sizin telefonunuzda saxlanılır, admin görmür. Təxmini rəqəmdir.</p>
+        <p class="text-[11px] text-slate-400 mt-2">Bazada saxlanılır, bütün cihazlarınızda görünür. Təxmini rəqəmdir.</p>
         <p class="text-xs font-semibold text-rose-700 mt-1">Qeyd: təxmini maaşa məzuniyyət günləri daxil deyil. Məzuniyyət ofis tərəfindən əlavə hesablanacaq.</p>`;
     }
 
-    window.savePayRate = function () {
+    // Maaş bazada saxlanılır ki, telefon və kompüter eyni göstərsin
+    async function syncPayRate() {
+      const empId = activeUserId;
+      if (!db || !empId) return;
+      try {
+        const { data, error } = await db.from("pay_rates").select("rate").eq("emp_id", empId);
+        if (error) throw error;
+        const key = PAY_KEY_PREFIX + empId;
+        const local = localStorage.getItem(key);
+        if (data && data.length) {
+          const cloud = String(data[0].rate);
+          if (cloud !== local) {
+            localStorage.setItem(key, cloud);
+            if (activeUserId === empId && !payEditing) {
+              renderPayCard();
+              if (!document.getElementById("mobileHistoryView").classList.contains("hidden")) renderWorkerHistory();
+            }
+          }
+        } else if (local) {
+          await db.from("pay_rates").upsert({ emp_id: empId, rate: Number(local) }, { onConflict: "emp_id", ignoreDuplicates: true });
+        }
+      } catch (e) {
+        console.warn("Maaş sinxron olunmadı:", (e && e.message) || e);
+      }
+    }
+
+    window.savePayRate = async function () {
       if (!activeUserId) return;
       const input = document.getElementById("payRateInput");
       const v = parseFloat(String(input ? input.value : "").replace(",", "."));
@@ -2125,8 +2187,20 @@
         showToast("Düzgün məbləğ yazın.", "error");
         return;
       }
+      const empId = activeUserId;
+      let failed = !db;
+      if (db) {
+        try {
+          const { error } = await db.from("pay_rates").upsert({ emp_id: empId, rate: v });
+          failed = !!error;
+        } catch (e) { failed = true; }
+      }
+      if (failed) {
+        showToast("Maaş saxlanmadı. İnterneti yoxlayın.", "error");
+        return;
+      }
       try {
-        localStorage.setItem(PAY_KEY_PREFIX + activeUserId, String(v));
+        localStorage.setItem(PAY_KEY_PREFIX + empId, String(v));
       } catch (e) {
         showToast("Telefonda saxlamaq alınmadı.", "error");
         return;
