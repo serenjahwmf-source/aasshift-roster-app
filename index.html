@@ -566,6 +566,17 @@
           </div>
         </div>
 
+        <!-- Məzuniyyət balansı (admin) -->
+        <div class="p-3 rounded-xl border border-rose-200 bg-rose-50">
+          <p class="text-xs font-bold uppercase tracking-wider text-rose-800">Məzuniyyət balansı</p>
+          <p id="detVacBalance" class="text-sm font-bold text-slate-800 mt-1"></p>
+          <div class="flex flex-wrap items-center gap-2 mt-2">
+            <input id="detVacInput" type="number" min="0" step="1" inputmode="numeric" placeholder="gün" class="w-24 px-3 py-2 rounded-lg border border-slate-300 text-sm font-semibold" />
+            <button type="button" onclick="adminSaveVac('add')" class="px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold">+ Əlavə et</button>
+            <button type="button" onclick="adminSaveVac('set')" class="px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold">Qalıq kimi yaz</button>
+          </div>
+        </div>
+
         <!-- Shift Totals -->
         <div class="grid grid-cols-4 gap-2.5 text-center">
           <div class="p-3 rounded-xl bg-slate-900 text-white">
@@ -1296,6 +1307,7 @@
         }
 
         await loadAnnouncements();
+        await loadVacBalances();
 
         onEmployeesChanged();
         onShiftsChanged();
@@ -1347,6 +1359,7 @@
           }
         }
         await loadAnnouncements();
+        await loadVacBalances();
         updateConnectionBadge(true);
       } catch (err) {
         console.error("Yeniləmə xətası:", err);
@@ -2135,9 +2148,94 @@
     // MƏZUNİYYƏT BALANSI (əl ilə əlavə edilir; istifadə olunan VAC günləri avtomatik çıxılır)
     let vacEdit = null; // { empId, mode: "add" | "set" }
 
+    let vacBalances = {};
+    try { vacBalances = JSON.parse(localStorage.getItem("aas_vac_cloud")) || {}; } catch (e) {}
+
     function getVacBalance(empId) {
-      try { return JSON.parse(localStorage.getItem("aas_vac_balance_" + empId)); } catch (e) { return null; }
+      return vacBalances[empId] || null;
     }
+
+    function vacUsed(empId, from) {
+      return Object.values(shifts).filter((r) => r.empId === empId && r.shift === "VAC" && r.date >= from).length;
+    }
+
+    function cacheVacBalances() {
+      try { localStorage.setItem("aas_vac_cloud", JSON.stringify(vacBalances)); } catch (e) {}
+    }
+
+    function refreshVacViews() {
+      if (!vacEdit) renderVacBalance();
+      const me = employees.find((e) => e.id === activeUserId);
+      if (isAdminEmployee(me)) renderOfficeRoster();
+      if (detailModalEmpId) renderAdminVac(detailModalEmpId);
+    }
+
+    async function loadVacBalances() {
+      if (!db) return;
+      try {
+        const rows = await fetchAllRows("vac_balances");
+        const map = {};
+        rows.forEach((r) => { map[r.emp_id] = { total: r.total, from: r.from_date }; });
+        // Əvvəl yalnız telefonda saxlanmış balansı bir dəfə bazaya köçür
+        if (activeUserId && !map[activeUserId]) {
+          let old = null;
+          try { old = JSON.parse(localStorage.getItem("aas_vac_balance_" + activeUserId)); } catch (e) {}
+          if (old) {
+            const { error } = await db.from("vac_balances").upsert({ emp_id: activeUserId, total: old.total, from_date: old.from }, { onConflict: "emp_id", ignoreDuplicates: true });
+            if (!error) map[activeUserId] = old;
+          }
+        }
+        const changed = JSON.stringify(map) !== JSON.stringify(vacBalances);
+        vacBalances = map;
+        cacheVacBalances();
+        if (changed) refreshVacViews();
+      } catch (e) {
+        console.error("Məzuniyyət balansı yüklənmədi:", e);
+      }
+    }
+
+    async function storeVacDays(empId, mode, raw) {
+      const v = Number(raw || NaN);
+      if (!Number.isInteger(v) || v < 0) {
+        showToast("Düzgün gün sayı yazın.", "error");
+        return false;
+      }
+      const old = getVacBalance(empId);
+      const bal = mode === "add" && old ? { total: old.total + v, from: old.from } : { total: v, from: todayStr() };
+      let error = !db;
+      if (db) {
+        try {
+          ({ error } = await db.from("vac_balances").upsert({ emp_id: empId, total: bal.total, from_date: bal.from }));
+        } catch (e) { error = e; }
+      }
+      if (error) {
+        console.error("Balans saxlanmadı:", error);
+        showToast("Balans saxlanmadı. İnterneti yoxlayın.", "error");
+        return false;
+      }
+      vacBalances[empId] = bal;
+      cacheVacBalances();
+      showToast("Balans yadda saxlanıldı.");
+      return true;
+    }
+
+    function renderAdminVac(empId) {
+      const bal = getVacBalance(empId);
+      document.getElementById("detVacBalance").textContent = bal
+        ? `Cəmi: ${bal.total} • İstifadə: ${vacUsed(empId, bal.from)} • Qalıb: ${bal.total - vacUsed(empId, bal.from)}`
+        : "Hələ yazılmayıb";
+    }
+
+    window.adminSaveVac = async function (mode) {
+      const empId = detailModalEmpId;
+      const me = employees.find((e) => e.id === activeUserId);
+      if (!empId || !isAdminEmployee(me)) return;
+      const input = document.getElementById("detVacInput");
+      if (await storeVacDays(empId, mode, input.value)) {
+        input.value = "";
+        refreshVacViews();
+      }
+    };
 
     function renderVacBalance() {
       const box = document.getElementById("vacBalanceCard");
@@ -2157,7 +2255,7 @@
         return;
       }
 
-      const used = Object.values(shifts).filter((r) => r.empId === activeUserId && r.shift === "VAC" && r.date >= bal.from).length;
+      const used = vacUsed(activeUserId, bal.from);
       const left = bal.total - used;
       const cell = (n, label, color) => `<div class="rounded-xl p-2 ${color}"><div class="text-2xl font-extrabold">${n}</div><div class="text-[11px] font-semibold">${label}</div></div>`;
       box.innerHTML = `${title}
@@ -2170,7 +2268,7 @@
           <button type="button" onclick="editVacDays('add')" class="text-xs font-bold text-emerald-700 hover:underline">+ Gün əlavə et</button>
           <button type="button" onclick="editVacDays('set')" class="text-xs font-bold text-slate-500 hover:underline">Qalığı düzəlt</button>
         </div>
-        <p class="text-[11px] text-slate-400 mt-2">Hesab ${formatAzDate(bal.from)} tarixindən aparılır (planlaşdırılan günlər də daxildir). Balans yalnız bu telefonda saxlanılır.</p>`;
+        <p class="text-[11px] text-slate-400 mt-2">Hesab ${formatAzDate(bal.from)} tarixindən aparılır (planlaşdırılan günlər də daxildir). Balansı admin də görür və dəyişə bilir.</p>`;
     }
 
     window.editVacDays = function (mode) {
@@ -2178,23 +2276,11 @@
       renderVacBalance();
     };
 
-    window.saveVacDays = function (mode) {
-      const v = Number(document.getElementById("vacDaysInput").value || NaN);
-      if (!Number.isInteger(v) || v < 0) {
-        showToast("Düzgün gün sayı yazın.", "error");
-        return;
+    window.saveVacDays = async function (mode) {
+      if (await storeVacDays(activeUserId, mode, document.getElementById("vacDaysInput").value)) {
+        vacEdit = null;
+        refreshVacViews();
       }
-      const old = getVacBalance(activeUserId);
-      const bal = mode === "add" && old ? { total: old.total + v, from: old.from } : { total: v, from: todayStr() };
-      try {
-        localStorage.setItem("aas_vac_balance_" + activeUserId, JSON.stringify(bal));
-      } catch (e) {
-        showToast("Telefonda saxlamaq alınmadı.", "error");
-        return;
-      }
-      vacEdit = null;
-      renderVacBalance();
-      showToast("Balans yadda saxlanıldı.");
     };
 
     function refreshActiveWorkerUI() {
@@ -2505,6 +2591,7 @@
           <th rowspan="2" class="py-2 px-2 text-center font-bold bg-amber-500 text-slate-950 border-l border-slate-700 min-w-[44px]">DAY<br/>(D)</th>
           <th rowspan="2" class="py-2 px-2 text-center font-bold bg-indigo-500 text-white border-l border-slate-700 min-w-[44px]">NIGHT<br/>(N)</th>
           <th rowspan="2" class="py-2 px-2 text-center font-bold bg-rose-500 text-white border-l border-slate-700 min-w-[44px]">VAC</th>
+          <th rowspan="2" class="py-2 px-2 text-center font-bold bg-emerald-600 text-white border-l border-slate-700 min-w-[52px]">VAC<br/>Qalıq</th>
           <th rowspan="2" class="py-2 px-2 text-center font-bold bg-slate-900 text-slate-300 border-l border-slate-700 min-w-[44px]">Sil</th>
         </tr>
         <tr>
@@ -2619,6 +2706,7 @@
               <td class="py-2 px-2 text-center font-extrabold text-amber-800 bg-amber-50/70 border-l border-slate-200">${empD}</td>
               <td class="py-2 px-2 text-center font-extrabold text-indigo-800 bg-indigo-50/70 border-l border-slate-200">${empN}</td>
               <td class="py-2 px-2 text-center font-extrabold text-rose-800 bg-rose-50/70 border-l border-slate-200">${empVac}</td>
+              <td class="py-2 px-2 text-center font-extrabold text-emerald-800 bg-emerald-50/70 border-l border-slate-200">${getVacBalance(emp.id) ? getVacBalance(emp.id).total - vacUsed(emp.id, getVacBalance(emp.id).from) : "—"}</td>
               <td class="py-2 px-1 text-center border-l border-slate-200">${deleteActionHtml}</td>
             </tr>`);
         });
@@ -2637,6 +2725,7 @@
     // -----------------------------------------------------------------------
     window.openEmployeeDetail = function (empId) {
       detailModalEmpId = empId;
+      document.getElementById("detVacInput").value = "";
       renderEmployeeDetailModal(empId);
       openModal("employeeDetailModal");
     };
@@ -2655,6 +2744,8 @@
       if (emp.defaultSite && SITES.includes(emp.defaultSite)) {
         document.getElementById("editEmpSiteInput").value = emp.defaultSite;
       }
+
+      renderAdminVac(empId);
 
       const delBtn = document.getElementById("deleteEmpModalBtn");
       if (isAdminEmployee(emp)) {
