@@ -250,6 +250,9 @@
     <!-- Şəxsi təxmini maaş (yalnız işçinin öz telefonunda; admin görmür) -->
     <div id="payCard" class="hidden bg-white rounded-2xl p-4 border border-slate-200 shadow-sm"></div>
 
+    <!-- Şəxsi məzuniyyət balansı (maaş kartının altında) -->
+    <div id="vacBalanceCard" class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm"></div>
+
     <!-- Sub-navigation: Mark Shift vs My History -->
     <div class="grid grid-cols-2 gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm">
       <button id="subTabMarkBtn" onclick="switchMobileSubTab('mark')" class="py-2.5 rounded-xl text-sm font-bold bg-slate-900 text-white transition-all">
@@ -2129,6 +2132,71 @@
       renderPayCard();
     };
 
+    // MƏZUNİYYƏT BALANSI (əl ilə əlavə edilir; istifadə olunan VAC günləri avtomatik çıxılır)
+    let vacEdit = null; // { empId, mode: "add" | "set" }
+
+    function getVacBalance(empId) {
+      try { return JSON.parse(localStorage.getItem("aas_vac_balance_" + empId)); } catch (e) { return null; }
+    }
+
+    function renderVacBalance() {
+      const box = document.getElementById("vacBalanceCard");
+      if (!box || !activeUserId) return;
+      const bal = getVacBalance(activeUserId);
+      const mode = vacEdit && vacEdit.empId === activeUserId ? vacEdit.mode : (bal ? null : "set");
+      const title = `<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Məzuniyyət balansı</p>`;
+
+      if (mode) {
+        box.innerHTML = `${title}
+          <p class="text-sm text-slate-700 mt-1">${mode === "add" ? "Neçə gün <b>əlavə</b> edilsin?" : "Hazırda neçə gün məzuniyyətiniz <b>qalıb</b>?"}</p>
+          <div class="flex items-center gap-2 mt-2">
+            <input id="vacDaysInput" type="number" inputmode="numeric" step="1" min="0" class="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold" placeholder="məs. 14" />
+            <button type="button" onclick="saveVacDays('${mode}')" class="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold">Saxla</button>
+            ${bal ? `<button type="button" onclick="editVacDays(null)" class="px-3 py-2.5 rounded-xl border border-slate-300 text-slate-600 text-sm font-bold">Ləğv</button>` : ""}
+          </div>`;
+        return;
+      }
+
+      const used = Object.values(shifts).filter((r) => r.empId === activeUserId && r.shift === "VAC" && r.date >= bal.from).length;
+      const left = bal.total - used;
+      const cell = (n, label, color) => `<div class="rounded-xl p-2 ${color}"><div class="text-2xl font-extrabold">${n}</div><div class="text-[11px] font-semibold">${label}</div></div>`;
+      box.innerHTML = `${title}
+        <div class="grid grid-cols-3 gap-2 mt-2 text-center">
+          ${cell(bal.total, "Cəmi", "bg-slate-100 text-slate-800")}
+          ${cell(used, "İstifadə", "bg-rose-100 text-rose-800")}
+          ${cell(left, "Qalıb", left < 0 ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-900")}
+        </div>
+        <div class="flex gap-4 mt-2">
+          <button type="button" onclick="editVacDays('add')" class="text-xs font-bold text-emerald-700 hover:underline">+ Gün əlavə et</button>
+          <button type="button" onclick="editVacDays('set')" class="text-xs font-bold text-slate-500 hover:underline">Qalığı düzəlt</button>
+        </div>
+        <p class="text-[11px] text-slate-400 mt-2">Hesab ${formatAzDate(bal.from)} tarixindən aparılır (planlaşdırılan günlər də daxildir). Balans yalnız bu telefonda saxlanılır.</p>`;
+    }
+
+    window.editVacDays = function (mode) {
+      vacEdit = mode ? { empId: activeUserId, mode } : null;
+      renderVacBalance();
+    };
+
+    window.saveVacDays = function (mode) {
+      const v = Number(document.getElementById("vacDaysInput").value || NaN);
+      if (!Number.isInteger(v) || v < 0) {
+        showToast("Düzgün gün sayı yazın.", "error");
+        return;
+      }
+      const old = getVacBalance(activeUserId);
+      const bal = mode === "add" && old ? { total: old.total + v, from: old.from } : { total: v, from: todayStr() };
+      try {
+        localStorage.setItem("aas_vac_balance_" + activeUserId, JSON.stringify(bal));
+      } catch (e) {
+        showToast("Telefonda saxlamaq alınmadı.", "error");
+        return;
+      }
+      vacEdit = null;
+      renderVacBalance();
+      showToast("Balans yadda saxlanıldı.");
+    };
+
     function refreshActiveWorkerUI() {
       if (!activeUserId) return;
       const worker = employees.find((e) => e.id === activeUserId);
@@ -2174,6 +2242,7 @@
       renderSiteButtons();
       updateChosenSiteUI();
       if (!payEditing) renderPayCard();
+      if (!vacEdit || vacEdit.empId !== activeUserId) renderVacBalance();
       renderAnnouncements();
       if (!document.getElementById("mobileHistoryView").classList.contains("hidden")) {
         renderWorkerHistory();
